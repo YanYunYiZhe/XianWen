@@ -39,6 +39,11 @@ from xianwen.core.events.selection import (
     select_candidate_seeds,
 )
 from xianwen.core.events.start import start_new_game
+from xianwen.core.events.submit import (
+    NoPendingTurnError,
+    PendingTurnMismatchError,
+    submit_choice,
+)
 from xianwen.core.generation.commit import (
     EmptyGeneratedContentError,
     GeneratedContentConflictError,
@@ -180,9 +185,12 @@ __all__ = [
     "render_fallback_event",
     "select_candidate_seeds",
     "start_new_game",
+    "submit_choice",
     "validate_narrative_draft",
     # 新种子回合
     "InvalidSeedTurnError",
+    "NoPendingTurnError",
+    "PendingTurnMismatchError",
     "SeedTurnResult",
     "UnsupportedStandardEffectError",
     "apply_seed_choice",

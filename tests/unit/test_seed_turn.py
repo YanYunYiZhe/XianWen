@@ -186,6 +186,25 @@ def test_unsupported_effect_is_rejected() -> None:
         )
 
 
+def test_negative_cultivation_is_clamped_to_zero() -> None:
+    state = GameState()
+    seed = _make_seed(
+        effects=(StandardEffect(effect_type="cultivation_delta", amount=-1),),
+    )
+    rendered = render_fallback_event(seed)
+
+    result = apply_seed_choice(
+        state,
+        seed,
+        rendered,
+        "cultivate",
+        expected_version=1,
+    )
+
+    assert result.state.player.cultivation == 0
+    assert result.state.world.core.year == 2
+
+
 def test_effect_without_amount_is_rejected() -> None:
     state = GameState()
     seed = _make_seed(

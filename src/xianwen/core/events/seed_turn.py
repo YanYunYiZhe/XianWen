@@ -156,6 +156,7 @@ def _apply_player_effects(
     """把当前支持的标准效果应用到玩家状态。
 
     第一版只支持 cultivation_delta，未知效果必须失败关闭。
+    修为计算结果小于 0 时钳为 0，避免开局强撑选项无法结算。
     所有效果先计算，再通过 replace 生成一个不可变的新 PlayerState。
     """
     cultivation = player.cultivation
@@ -177,7 +178,7 @@ def _apply_player_effects(
         cultivation += effect.amount
 
     if cultivation < 0:
-        raise InvalidSeedTurnError("player cultivation cannot be negative")
+        cultivation = 0
 
     return replace(player, cultivation=cultivation)
 
