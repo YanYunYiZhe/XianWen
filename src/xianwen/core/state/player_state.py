@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from xianwen.core.world_state import ItemRecord
+from xianwen.core.state.world_state import ItemRecord
 
 
 @dataclass(frozen=True, slots=True)

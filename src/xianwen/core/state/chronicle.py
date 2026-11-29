@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from xianwen.core.world_state import StandardEffect
+from xianwen.core.state.world_state import StandardEffect
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,7 +3,7 @@
 内置内容数据，不放逻辑(场景文字、选项文字、结果文字、效果)
 """
 
-from xianwen.core.models import Choice, ChoiceEffect, Event
+from xianwen.core.legacy.models import Choice, ChoiceEffect, Event
 
 # 命名规则：
 # 事件 ID：  base.morning_training

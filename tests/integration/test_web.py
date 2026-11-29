@@ -9,7 +9,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from xianwen.core.engine import new_game
+from xianwen.core.legacy.engine import new_game
 from xianwen.web.save import SaveFormatError, dump_save, load_save
 
 EVENT_ID = "base.morning_training"
