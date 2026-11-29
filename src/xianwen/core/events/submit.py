@@ -15,7 +15,7 @@ from xianwen.core.events.endings import (
 )
 from xianwen.core.events.foreshadow import (
     ForeshadowAssessor,
-    resolve_matching_foreshadows,
+    settle_bound_foreshadows,
     try_certify_foreshadow,
 )
 from xianwen.core.events.narrative import RenderedChoice, RenderedEvent
@@ -24,6 +24,7 @@ from xianwen.core.events.seed import SeedEvent
 from xianwen.core.events.seed_turn import (
     InvalidSeedTurnError,
     SeedTurnResult,
+    apply_foreshadow_lapse,
     apply_seed_choice,
 )
 from xianwen.core.state.foreshadow import ForeshadowPolicy, ForeshadowProposal
@@ -67,6 +68,10 @@ def submit_choice(
             "submitted version does not match pending prepared_version"
         )
 
+    played_turn = state.world.core.turn
+    played_year = state.world.core.year
+    bound_ids = pending.due_foreshadow_ids
+    payoff_seed_id = pending.payoff_seed_id
     pool = (*collect_seed_pool(state, seeds), FORESHADOW_PAYOFF)
     seed = _find_seed(pool, pending.seed_id)
     rendered = _rendered_from_pending(pending)
@@ -78,7 +83,14 @@ def submit_choice(
         expected_version=expected_version,
     )
     new_state = replace(result.state, pending=None)
-    new_state = resolve_matching_foreshadows(new_state, seed)
+    new_state = _settle_prepared_foreshadows(
+        new_state,
+        seed_id=seed.id,
+        bound_ids=bound_ids,
+        payoff_seed_id=payoff_seed_id,
+        turn=played_turn,
+        year=played_year,
+    )
     if proposal is not None and assessor is not None:
         new_state = try_certify_foreshadow(
             new_state,
@@ -86,7 +98,12 @@ def submit_choice(
             assessor,
             foreshadow_policy,
         )
-    if should_end_after_turn(state.world.core.turn):
+    if should_end_after_turn(played_turn):
+        new_state = _expire_remaining_foreshadows(
+            new_state,
+            turn=played_turn,
+            year=played_year,
+        )
         new_state = replace(
             new_state,
             ended=True,
@@ -98,6 +115,52 @@ def submit_choice(
         choice_id=result.choice_id,
         result_text=result.result_text,
     )
+
+
+def _settle_prepared_foreshadows(
+    state: GameState,
+    *,
+    seed_id: str,
+    bound_ids: tuple[str, ...],
+    payoff_seed_id: str | None,
+    turn: int,
+    year: int,
+) -> GameState:
+    """结清准备回合记下的伏笔。命中回收不再额外扣修为。"""
+    if not bound_ids:
+        return state
+    if seed_id == payoff_seed_id:
+        return settle_bound_foreshadows(state, bound_ids, status="resolved")
+    return _expire_foreshadows(state, bound_ids, turn=turn, year=year)
+
+
+def _expire_remaining_foreshadows(
+    state: GameState,
+    *,
+    turn: int,
+    year: int,
+) -> GameState:
+    """结局前清掉仍挂着的认证或到期伏笔。"""
+    remaining = tuple(
+        record.id
+        for record in state.foreshadows.records
+        if record.status in {"certified", "due"}
+    )
+    return _expire_foreshadows(state, remaining, turn=turn, year=year)
+
+
+def _expire_foreshadows(
+    state: GameState,
+    foreshadow_ids: tuple[str, ...],
+    *,
+    turn: int,
+    year: int,
+) -> GameState:
+    """把列出的伏笔标成 expired，并只在确实改动账本时扣一次修为。"""
+    updated = settle_bound_foreshadows(state, foreshadow_ids, status="expired")
+    if updated is state:
+        return state
+    return apply_foreshadow_lapse(updated, turn=turn, year=year)
 
 
 def _find_seed(seeds: Sequence[SeedEvent], seed_id: str) -> SeedEvent:

@@ -13,6 +13,7 @@ from xianwen.core.events.foreshadow import (
     build_prepare_candidates,
     mark_foreshadows_due,
     select_due_foreshadows,
+    select_payoff_seed,
 )
 from xianwen.core.events.narrative import (
     RenderedEvent,
@@ -55,8 +56,12 @@ def prepare_turn(
 
     pool = collect_seed_pool(state, seeds)
     due = select_due_foreshadows(state)
+    due_ids: tuple[str, ...] = ()
+    payoff_seed_id = None
     if due:
         state = mark_foreshadows_due(state, due)
+        due_ids = tuple(record.id for record in due)
+        payoff_seed_id = select_payoff_seed(state, pool, due).id
     candidates = build_prepare_candidates(state, pool, rng)
     rendered = _render_narrative(generator, candidates)
     world = state.world
@@ -71,6 +76,8 @@ def prepare_turn(
     pending = _pending_from_rendered(
         rendered,
         prepared_version=world.core.state_version,
+        due_foreshadow_ids=due_ids,
+        payoff_seed_id=payoff_seed_id,
     )
     return replace(state, world=world, pending=pending)
 
@@ -138,8 +145,10 @@ def _pending_from_rendered(
     rendered: RenderedEvent,
     *,
     prepared_version: int,
+    due_foreshadow_ids: tuple[str, ...],
+    payoff_seed_id: str | None,
 ) -> PendingTurn:
-    """把展示事件写入存档可携带的待选回合。"""
+    """把展示事件和本回到期伏笔写入待选回合。"""
     return PendingTurn(
         seed_id=rendered.seed_id,
         scene_text=rendered.scene_text,
@@ -152,4 +161,6 @@ def _pending_from_rendered(
             for choice in rendered.choices
         ),
         prepared_version=prepared_version,
+        due_foreshadow_ids=due_foreshadow_ids,
+        payoff_seed_id=payoff_seed_id,
     )

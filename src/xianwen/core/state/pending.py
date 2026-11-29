@@ -24,3 +24,5 @@ class PendingTurn:
     scene_text: str  # 已确定的场景文字
     choices: tuple[PendingChoice, ...]  # 已确定的选项文字
     prepared_version: int  # 锁定时的状态版本，提交选择时必须核对
+    due_foreshadow_ids: tuple[str, ...] = ()  # 这一回必须结清的伏笔 ID
+    payoff_seed_id: str | None = None  # 这一回的回收事件；没有到期伏笔时为空

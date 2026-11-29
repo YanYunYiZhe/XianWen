@@ -1,5 +1,6 @@
 """事件簿模板摘要与伏笔到期回收测试。"""
 
+from dataclasses import replace
 from random import Random
 
 import pytest
@@ -153,6 +154,123 @@ def test_due_turn_can_lock_daily_or_payoff() -> None:
         locked.add(prepared.pending.seed_id)
     assert FORESHADOW_PAYOFF_ID in locked
     assert "base.morning_training" in locked
+
+
+def _later_foreshadow() -> ForeshadowProposal:
+    return ForeshadowProposal(
+        source_event_id="base.morning_training",
+        source_choice_id="hold_stance",
+        content="井台下埋着半块旧碑。",
+        payoff_tags=("stone",),
+        proposed_due_turn=3,
+    )
+
+
+def _with_later_foreshadow():
+    after_first = _play_morning_with_proposal(due_turn=2)
+    later = _later_foreshadow()
+    return certify_foreshadow(
+        after_first,
+        later,
+        MockForeshadowAssessor().assess(later),
+    )
+
+
+def _lock_seed(state, seed_id: str):
+    for index in range(40):
+        prepared = prepare_turn(state, Random(index), seeds=(_morning(),))
+        assert prepared.pending is not None
+        if prepared.pending.seed_id == seed_id:
+            return prepared
+    raise AssertionError(f"did not lock {seed_id}")
+
+
+def test_missing_payoff_expires_only_the_due_foreshadow() -> None:
+    prepared = _lock_seed(_with_later_foreshadow(), "base.morning_training")
+    assert prepared.pending is not None
+    due_ids = tuple(
+        record.id
+        for record in prepared.foreshadows.records
+        if record.status == "due"
+    )
+
+    assert due_ids == prepared.pending.due_foreshadow_ids
+    assert prepared.pending.payoff_seed_id == FORESHADOW_PAYOFF_ID
+
+    result = submit_choice(
+        prepared,
+        "base.morning_training",
+        "hold_stance",
+        prepared.pending.prepared_version,
+        seeds=(_morning(),),
+    )
+    by_due = {record.due_turn: record for record in result.state.foreshadows.records}
+
+    assert by_due[2].status == "expired"
+    assert by_due[3].status == "certified"
+    assert result.state.player.cultivation == 1
+    assert result.state.world.core.year == 3
+    lapse = result.state.chronicle[-1]
+    assert lapse.applied_effects[0].amount == -1
+    assert "应验之期已过" in lapse.summary
+    assert "北涧雾里可能有人没回来" not in lapse.summary
+    assert "井台下埋着半块旧碑" not in lapse.summary
+
+
+def test_payoff_resolves_only_the_due_foreshadow() -> None:
+    prepared = _lock_seed(_with_later_foreshadow(), FORESHADOW_PAYOFF_ID)
+    assert prepared.pending is not None
+
+    result = submit_choice(
+        prepared,
+        FORESHADOW_PAYOFF_ID,
+        "note_the_mist",
+        prepared.pending.prepared_version,
+        seeds=(_morning(),),
+    )
+    by_due = {record.due_turn: record for record in result.state.foreshadows.records}
+
+    assert by_due[2].status == "resolved"
+    assert by_due[3].status == "certified"
+    assert result.state.player.cultivation == 2
+    assert result.state.chronicle[-1].event_id == FORESHADOW_PAYOFF_ID
+
+
+def test_ending_expires_foreshadow_missed_by_pending() -> None:
+    played = _play_morning_with_proposal(due_turn=10)
+    played = replace(
+        played,
+        world=replace(
+            played.world,
+            core=replace(played.world.core, turn=10, year=10),
+        ),
+    )
+    prepared = prepare_turn(played, Random(0), seeds=(_morning(),))
+    assert prepared.pending is not None
+    prepared = replace(
+        prepared,
+        pending=replace(
+            prepared.pending,
+            due_foreshadow_ids=(),
+            payoff_seed_id=None,
+        ),
+    )
+
+    result = submit_choice(
+        prepared,
+        prepared.pending.seed_id,
+        prepared.pending.choices[0].choice_id,
+        prepared.pending.prepared_version,
+        seeds=(_morning(),),
+    )
+
+    assert result.state.ended is True
+    assert all(
+        record.status not in {"certified", "due"}
+        for record in result.state.foreshadows.records
+    )
+    assert result.state.foreshadows.records[0].status == "expired"
+    assert "北涧雾里可能有人没回来" not in result.state.chronicle[-1].summary
 
 
 def test_submitting_payoff_resolves_foreshadow() -> None:

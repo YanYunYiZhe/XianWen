@@ -63,12 +63,15 @@ def apply_seed_choice(
     seed_choice = _resolve_seed_choice(seed, choice_id)
     rendered_choice = _resolve_rendered_choice(rendered_event, choice_id)
 
-    new_player = _apply_player_effects(state.player, seed_choice.effects)
+    new_player, applied_effects = _apply_player_effects(
+        state.player,
+        seed_choice.effects,
+    )
 
     new_world = advance_world(
         state.world,
         expected_version=expected_version,
-        applied_effects=seed_choice.effects,
+        applied_effects=applied_effects,
         source="core",
     )
 
@@ -84,9 +87,9 @@ def apply_seed_choice(
             year=state.world.core.year,
             location_name=location_display_name(state, new_player.location_id),
             choice_label=seed_choice.fallback_label,
-            effects=seed_choice.effects,
+            effects=applied_effects,
         ),
-        applied_effects=seed_choice.effects,
+        applied_effects=applied_effects,
         summary_source="fallback",
         tags=seed.tags or (seed.category,),
     )
@@ -161,14 +164,15 @@ def _resolve_rendered_choice(
 def _apply_player_effects(
     player: PlayerState,
     effects: tuple[StandardEffect, ...],
-) -> PlayerState:
-    """把当前支持的标准效果应用到玩家状态。
+) -> tuple[PlayerState, tuple[StandardEffect, ...]]:
+    """应用修为效果，并返回钳位后的实际效果。
 
     第一版只支持 cultivation_delta，未知效果必须失败关闭。
-    修为计算结果小于 0 时钳为 0，避免开局强撑选项无法结算。
-    所有效果先计算，再通过 replace 生成一个不可变的新 PlayerState。
+    种子选项仍保存请求效果。这里先按请求加总，再把修为钳到不少于 0。
+    返回的效果金额之和等于修为前后差值；钳位差额记在最后一条上。
     """
     cultivation = player.cultivation
+    validated: list[StandardEffect] = []
 
     for effect in effects:
         if effect.effect_type != "cultivation_delta":
@@ -184,12 +188,73 @@ def _apply_player_effects(
         if effect.amount is None:
             raise InvalidSeedTurnError("cultivation_delta requires an integer amount")
 
+        validated.append(effect)
         cultivation += effect.amount
 
     if cultivation < 0:
         cultivation = 0
 
-    return replace(player, cultivation=cultivation)
+    new_player = replace(player, cultivation=cultivation)
+    applied = _effects_matching_cultivation_delta(
+        validated,
+        actual_delta=new_player.cultivation - player.cultivation,
+    )
+    return new_player, applied
+
+
+def _effects_matching_cultivation_delta(
+    effects: list[StandardEffect],
+    *,
+    actual_delta: int,
+) -> tuple[StandardEffect, ...]:
+    """让记录下来的修为变化之和等于玩家修为的实际差值。"""
+    if not effects:
+        return ()
+
+    requested = sum(effect.amount or 0 for effect in effects)
+    adjustment = actual_delta - requested
+    if adjustment == 0:
+        return tuple(effects)
+
+    last = effects[-1]
+    rewritten = replace(last, amount=(last.amount or 0) + adjustment)
+    return (*effects[:-1], rewritten)
+
+
+def apply_foreshadow_lapse(
+    state: GameState,
+    *,
+    turn: int,
+    year: int,
+) -> GameState:
+    """到期未回收时扣 1 点修为，并写入实际效果。不推进年份。"""
+    new_player, applied_effects = _apply_player_effects(
+        state.player,
+        (StandardEffect(effect_type="cultivation_delta", amount=-1),),
+    )
+    entry = ChronicleEntry(
+        id=f"chronicle.{turn}.core.foreshadow.lapse",
+        turn=turn,
+        year=year,
+        event_id="core.foreshadow.lapse",
+        choice_id="core.lapse",
+        location_id=new_player.location_id,
+        involved_character_ids=(),
+        summary=build_fallback_summary(
+            year=year,
+            location_name=location_display_name(state, new_player.location_id),
+            choice_label="应验之期已过",
+            effects=applied_effects,
+        ),
+        applied_effects=applied_effects,
+        summary_source="fallback",
+        tags=("foreshadow",),
+    )
+    return replace(
+        state,
+        player=new_player,
+        chronicle=(*state.chronicle, entry),
+    )
 
 
 def _chronicle_id(turn: int, event_id: str, choice_id: str) -> str:

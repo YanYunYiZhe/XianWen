@@ -206,6 +206,10 @@ def test_negative_cultivation_is_clamped_to_zero() -> None:
 
     assert result.state.player.cultivation == 0
     assert result.state.world.core.year == 2
+    effect = result.state.chronicle[0].applied_effects[0]
+    assert effect.effect_type == "cultivation_delta"
+    assert effect.amount == 0
+    assert "修为 +0" in result.state.chronicle[0].summary
 
 
 def test_effect_without_amount_is_rejected() -> None:

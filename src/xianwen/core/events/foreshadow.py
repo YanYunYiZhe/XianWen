@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Protocol
 
-from xianwen.core.events.base_content import FORESHADOW_PAYOFF, FORESHADOW_PAYOFF_ID
+from xianwen.core.events.base_content import FORESHADOW_PAYOFF
 from xianwen.core.events.endings import MAX_TURNS
 from xianwen.core.events.seed import SeedEvent
 from xianwen.core.events.selection import (
@@ -124,16 +124,24 @@ def _shuffle(
     return tuple(values)
 
 
-def resolve_matching_foreshadows(state: GameState, seed: SeedEvent) -> GameState:
-    """本回合事件若匹配到期/认证伏笔标签，或为后备回收，则标为 resolved。"""
+def settle_bound_foreshadows(
+    state: GameState,
+    foreshadow_ids: Sequence[str],
+    *,
+    status: str,
+) -> GameState:
+    """只把列出的活跃伏笔标成 resolved 或 expired。其余记录保持原状。"""
+    if status not in {"resolved", "expired"}:
+        raise ValueError(f"unsupported foreshadow settlement status: {status!r}")
+    wanted = set(foreshadow_ids)
+    if not wanted:
+        return state
+
     updated: list[ForeshadowRecord] = []
     changed = False
     for record in state.foreshadows.records:
-        if record.status not in _ACTIVE_STATUSES:
-            updated.append(record)
-            continue
-        if _seed_pays_record(seed, record):
-            updated.append(replace(record, status="resolved"))
+        if record.id in wanted and record.status in _ACTIVE_STATUSES:
+            updated.append(replace(record, status=status))
             changed = True
         else:
             updated.append(record)
@@ -189,12 +197,6 @@ def try_certify_foreshadow(
         return certify_foreshadow(state, proposal, assessment, policy)
     except (ForeshadowValidationError, ForeshadowRejectedError, Exception):
         return state
-
-
-def _seed_pays_record(seed: SeedEvent, record: ForeshadowRecord) -> bool:
-    if seed.id == FORESHADOW_PAYOFF_ID:
-        return True
-    return bool(set(seed.tags).intersection(record.payoff_tags))
 
 
 def _source_from_chronicle(
