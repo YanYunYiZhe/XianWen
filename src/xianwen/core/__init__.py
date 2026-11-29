@@ -8,12 +8,24 @@ advance_world 仅供核心内部使用。插件隔离由 feat/plugin-contract �
 from xianwen.core.events.base_content import (
     BASE_LOCATIONS,
     BASE_SEEDS,
+    FORESHADOW_PAYOFF,
+    FORESHADOW_PAYOFF_ID,
 )
+from xianwen.core.events.chronicle_text import build_fallback_summary
 from xianwen.core.events.endings import (
     ENDING_INITIATED,
     ENDING_MUNDANE,
     MAX_TURNS,
     GameEndedError,
+)
+from xianwen.core.events.foreshadow import (
+    ForeshadowAssessor,
+    ForeshadowRejectedError,
+    ForeshadowValidationError,
+    build_prepare_candidates,
+    certify_foreshadow,
+    select_due_foreshadows,
+    select_payoff_seed,
 )
 from xianwen.core.events.narrative import (
     InvalidNarrativeDraftError,
@@ -97,7 +109,10 @@ from xianwen.core.state.chronicle import ChronicleEntry
 from xianwen.core.state.foreshadow import (
     ForeshadowAssessment,
     ForeshadowBook,
+    ForeshadowPolicy,
+    ForeshadowProposal,
     ForeshadowRecord,
+    default_foreshadow_policy,
 )
 from xianwen.core.state.game_state import GameState
 from xianwen.core.state.pending import PendingChoice, PendingTurn
@@ -145,8 +160,19 @@ __all__ = [
     # 玩家与局状态
     "ChronicleEntry",
     "ForeshadowAssessment",
+    "ForeshadowAssessor",
     "ForeshadowBook",
+    "ForeshadowPolicy",
+    "ForeshadowProposal",
     "ForeshadowRecord",
+    "ForeshadowRejectedError",
+    "ForeshadowValidationError",
+    "build_prepare_candidates",
+    "certify_foreshadow",
+    "default_foreshadow_policy",
+    "select_due_foreshadows",
+    "select_payoff_seed",
+    "build_fallback_summary",
     "GameState",
     "PendingChoice",
     "PendingTurn",
@@ -191,6 +217,8 @@ __all__ = [
     "RandomSource",
     "BASE_LOCATIONS",
     "BASE_SEEDS",
+    "FORESHADOW_PAYOFF",
+    "FORESHADOW_PAYOFF_ID",
     "ENDING_INITIATED",
     "ENDING_MUNDANE",
     "GameEndedError",

@@ -153,6 +153,8 @@ class SeedEvent:
     time_slots: tuple[str, ...] = ()  # 允许触发该事件的时间段集合
     required_state: StateRequirement | None = None  # 额外状态门槛；None 表示无
     source_plugin_id: str | None = None  # 来源插件 ID；基础或 AI 内容可为空
+    character_ids: tuple[str, ...] = ()  # 事件涉及人物；写入事件簿时抄录
+    tags: tuple[str, ...] = ()  # 检索与伏笔回收匹配标签
 
     def __post_init__(self) -> None:
         _require_text(self.id, "seed_event.id")
@@ -184,3 +186,12 @@ class SeedEvent:
             _require_text(location_id, "seed_event.location_ids")
         for time_slot in self.time_slots:
             _require_text(time_slot, "seed_event.time_slots")
+        for character_id in self.character_ids:
+            _require_text(character_id, "seed_event.character_ids")
+        for tag in self.tags:
+            _require_text(tag, "seed_event.tags")
+
+        if len(set(self.character_ids)) != len(self.character_ids):
+            raise ValueError("seed_event character_ids must be unique")
+        if len(set(self.tags)) != len(self.tags):
+            raise ValueError("seed_event tags must be unique")

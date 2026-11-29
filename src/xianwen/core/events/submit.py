@@ -7,10 +7,16 @@
 from collections.abc import Sequence
 from dataclasses import replace
 
+from xianwen.core.events.base_content import FORESHADOW_PAYOFF
 from xianwen.core.events.endings import (
     GameEndedError,
     resolve_ending,
     should_end_after_turn,
+)
+from xianwen.core.events.foreshadow import (
+    ForeshadowAssessor,
+    resolve_matching_foreshadows,
+    try_certify_foreshadow,
 )
 from xianwen.core.events.narrative import RenderedChoice, RenderedEvent
 from xianwen.core.events.pool import collect_seed_pool
@@ -20,6 +26,7 @@ from xianwen.core.events.seed_turn import (
     SeedTurnResult,
     apply_seed_choice,
 )
+from xianwen.core.state.foreshadow import ForeshadowPolicy, ForeshadowProposal
 from xianwen.core.state.game_state import GameState
 from xianwen.core.state.pending import PendingTurn
 
@@ -38,6 +45,9 @@ def submit_choice(
     choice_id: str,
     expected_version: int,
     seeds: Sequence[SeedEvent] | None = None,
+    proposal: ForeshadowProposal | None = None,
+    assessor: ForeshadowAssessor | None = None,
+    foreshadow_policy: ForeshadowPolicy | None = None,
 ) -> SeedTurnResult:
     """结算锁定回合。效果只来自种子，不来自展示文字。"""
     if state.ended:
@@ -57,7 +67,7 @@ def submit_choice(
             "submitted version does not match pending prepared_version"
         )
 
-    pool = collect_seed_pool(state, seeds)
+    pool = (*collect_seed_pool(state, seeds), FORESHADOW_PAYOFF)
     seed = _find_seed(pool, pending.seed_id)
     rendered = _rendered_from_pending(pending)
     result = apply_seed_choice(
@@ -68,6 +78,14 @@ def submit_choice(
         expected_version=expected_version,
     )
     new_state = replace(result.state, pending=None)
+    new_state = resolve_matching_foreshadows(new_state, seed)
+    if proposal is not None and assessor is not None:
+        new_state = try_certify_foreshadow(
+            new_state,
+            proposal,
+            assessor,
+            foreshadow_policy,
+        )
     if should_end_after_turn(state.world.core.turn):
         new_state = replace(
             new_state,

@@ -554,4 +554,6 @@ def validated_event_to_seed_event(event: ValidatedEvent) -> SeedEvent:
             for choice in event.choices
         ),
         source_plugin_id=None,
+        character_ids=event.character_ids,
+        tags=(),
     )

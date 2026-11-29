@@ -6,6 +6,10 @@ AI 文本只用于展示，不能决定效果。
 
 from dataclasses import dataclass, replace
 
+from xianwen.core.events.chronicle_text import (
+    build_fallback_summary,
+    location_display_name,
+)
 from xianwen.core.events.narrative import RenderedChoice, RenderedEvent
 from xianwen.core.events.seed import SeedChoice, SeedEvent
 from xianwen.core.state.chronicle import ChronicleEntry
@@ -75,11 +79,16 @@ def apply_seed_choice(
         event_id=seed.id,
         choice_id=seed_choice.id,
         location_id=new_player.location_id,
-        involved_character_ids=(),
-        summary=rendered_choice.result_text,
+        involved_character_ids=seed.character_ids,
+        summary=build_fallback_summary(
+            year=state.world.core.year,
+            location_name=location_display_name(state, new_player.location_id),
+            choice_label=seed_choice.fallback_label,
+            effects=seed_choice.effects,
+        ),
         applied_effects=seed_choice.effects,
         summary_source="fallback",
-        tags=(seed.category,),
+        tags=seed.tags or (seed.category,),
     )
 
     new_state = GameState(

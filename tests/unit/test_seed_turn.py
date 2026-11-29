@@ -76,6 +76,9 @@ def test_seed_choice_updates_player_world_and_chronicle() -> None:
     assert result.state.chronicle[0].event_id == "base.test_turn"
     assert result.state.chronicle[0].choice_id == "cultivate"
     assert result.state.chronicle[0].summary_source == "fallback"
+    assert result.state.chronicle[0].summary == ("第1年，在未知之地选择修炼，修为 +1。")
+    assert result.state.chronicle[0].summary != "你完成了一次修炼。"
+    assert result.result_text == "你完成了一次修炼。"
 
     # 原状态必须保持不变，证明结算采用不可变快照。
     assert state.player.cultivation == 0

@@ -263,6 +263,62 @@ SECRET_REALM_MIST = SeedEvent(
     stage="opening",
     weight=1,
     location_ids=(SECRET_REALM_ID,),
+    tags=("mist",),
+)
+
+FORESHADOW_PAYOFF_ID = "base.foreshadow.mist_returns"
+
+FORESHADOW_PAYOFF = SeedEvent(
+    id=FORESHADOW_PAYOFF_ID,
+    category="foreshadow",
+    fallback_scene_text=(
+        "北面山涧的雾今夜贴着井台散开，水汽里带着一股没散尽的炭腥。"
+        "村里没人再提失踪的事，但石坪上的霜比往年更厚。"
+    ),
+    ai_prompt=(
+        "描写村口被北涧雾气侵到的夜晚，点到为止，不解释失踪真相。"
+        "选项 id 与 effects 由数据层给定，不得修改。"
+    ),
+    narrative_brief=NarrativeBrief(
+        premise="到期伏笔没有匹配回收事件，核心调度后备后果：雾已漫到村口。",
+        tone="克制、发冷，不写奇遇。",
+        required_beats=(
+            "写出雾气侵到井台或石坪的具体感受",
+            "点明这与先前北涧传闻有关，但不说破",
+            "落到记下或躲开两个选择",
+        ),
+        allowed_improvisation=("可以补充湿冷、炭腥、无人敢停的细节",),
+        forbidden_content=(
+            "不能新增选项",
+            "不能修改效果",
+            "不能写出死亡或突破",
+            "不能泄露隐藏伏笔原文",
+        ),
+    ),
+    choices=(
+        SeedChoice(
+            id="note_the_mist",
+            fallback_label="在井台记下这股雾气",
+            result_hint="把忌讳当成功课记住",
+            fallback_result_text=(
+                "你在井栏上站了一炷香，雾贴着袖口散去。"
+                "胸口那口气沉了沉，像是把先前听来的话又咽回去一遍。"
+            ),
+            effects=_cultivation_delta(1),
+        ),
+        SeedChoice(
+            id="shut_the_door",
+            fallback_label="关紧柴门，当作寻常夜雾",
+            result_hint="避开了下文，也没再练功",
+            fallback_result_text=(
+                "你退回屋里闩上门。雾在门外转了一夜，清晨石坪上只剩一层湿痕，没人再提。"
+            ),
+        ),
+    ),
+    worldline_id="base.main",
+    stage="opening",
+    weight=1,
+    tags=("mist",),
 )
 
 BASE_SEEDS: tuple[SeedEvent, ...] = (

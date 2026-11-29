@@ -199,6 +199,7 @@ def test_bridge_builds_seed_event_with_choices_and_effects() -> None:
     assert seed.worldline_id == "base.main"
     assert seed.weight == 1
     assert seed.fallback_scene_text == "你在山祠遇见守祠人。"
+    assert seed.character_ids == ("gen.character.1.1",)
     assert len(seed.choices) == 2
     assert seed.choices[0].id == "gen.event.1.1.choice.choice.1"
     assert seed.choices[0].fallback_label == "交谈"

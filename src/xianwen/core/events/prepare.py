@@ -9,6 +9,11 @@ from dataclasses import replace
 from random import Random
 
 from xianwen.core.events.endings import GameEndedError
+from xianwen.core.events.foreshadow import (
+    build_prepare_candidates,
+    mark_foreshadows_due,
+    select_due_foreshadows,
+)
 from xianwen.core.events.narrative import (
     RenderedEvent,
     render_fallback_event,
@@ -16,7 +21,7 @@ from xianwen.core.events.narrative import (
 )
 from xianwen.core.events.pool import collect_seed_pool
 from xianwen.core.events.seed import SeedEvent
-from xianwen.core.events.selection import RandomSource, select_candidate_seeds
+from xianwen.core.events.selection import RandomSource
 from xianwen.core.events.turn_generator import TurnGenerator
 from xianwen.core.generation.commit import commit_generated_content
 from xianwen.core.generation.models import (
@@ -49,7 +54,10 @@ def prepare_turn(
         return state
 
     pool = collect_seed_pool(state, seeds)
-    candidates = select_candidate_seeds(state, pool, rng)
+    due = select_due_foreshadows(state)
+    if due:
+        state = mark_foreshadows_due(state, due)
+    candidates = build_prepare_candidates(state, pool, rng)
     rendered = _render_narrative(generator, candidates)
     world = state.world
     if generator is not None:

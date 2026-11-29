@@ -10,6 +10,7 @@ from xianwen.core.generation.models import (
     EventDraft,
     LocationDraft,
 )
+from xianwen.core.state.foreshadow import ForeshadowAssessment, ForeshadowProposal
 
 MOCK_GENERATOR_VERSION = "mock.1"
 
@@ -92,4 +93,21 @@ class MockTurnGenerator:
                     ),
                 ),
             ),
+        )
+
+
+class MockForeshadowAssessor:
+    """固定给过线分数，供无模型和测试使用。"""
+
+    def assess(self, proposal: ForeshadowProposal) -> ForeshadowAssessment:
+        del proposal
+        return ForeshadowAssessment(
+            world_consistency=80,
+            causal_clarity=80,
+            payoff_feasibility=80,
+            narrative_value=70,
+            spoiler_risk=20,
+            total_score=80,
+            recommendation="accept",
+            reason="本地 Mock 固定通过。",
         )
