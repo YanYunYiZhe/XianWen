@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from xianwen.core.state.chronicle import ChronicleEntry
 from xianwen.core.state.foreshadow import ForeshadowBook
+from xianwen.core.state.pending import PendingTurn
 from xianwen.core.state.player_state import PlayerState
 from xianwen.core.state.world_state import WorldSnapshot
 
@@ -20,3 +21,6 @@ class GameState:
 
     # 玩家不可见的伏笔账本
     foreshadows: ForeshadowBook = field(default_factory=ForeshadowBook)
+
+    # 当前等待玩家选择的回合；开局或结算后为空
+    pending: PendingTurn | None = None

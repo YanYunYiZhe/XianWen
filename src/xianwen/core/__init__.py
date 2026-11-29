@@ -5,6 +5,10 @@ StateTransition、build_state_transition、apply_state_transition 和
 advance_world 仅供核心内部使用。插件隔离由 feat/plugin-contract 完成。
 """
 
+from xianwen.core.events.base_content import (
+    BASE_LOCATIONS,
+    BASE_SEEDS,
+)
 from xianwen.core.events.narrative import (
     InvalidNarrativeDraftError,
     NarrativeChoice,
@@ -14,6 +18,7 @@ from xianwen.core.events.narrative import (
     render_fallback_event,
     validate_narrative_draft,
 )
+from xianwen.core.events.prepare import make_turn_rng, prepare_turn
 from xianwen.core.events.seed import (
     Condition,
     NarrativeBrief,
@@ -27,6 +32,13 @@ from xianwen.core.events.seed_turn import (
     UnsupportedStandardEffectError,
     apply_seed_choice,
 )
+from xianwen.core.events.selection import (
+    NoEligibleSeedError,
+    RandomSource,
+    is_seed_eligible,
+    select_candidate_seeds,
+)
+from xianwen.core.events.start import start_new_game
 from xianwen.core.generation.commit import (
     EmptyGeneratedContentError,
     GeneratedContentConflictError,
@@ -73,6 +85,7 @@ from xianwen.core.state.foreshadow import (
     ForeshadowRecord,
 )
 from xianwen.core.state.game_state import GameState
+from xianwen.core.state.pending import PendingChoice, PendingTurn
 from xianwen.core.state.player_state import (
     PlayerFlag,
     PlayerState,
@@ -120,6 +133,8 @@ __all__ = [
     "ForeshadowBook",
     "ForeshadowRecord",
     "GameState",
+    "PendingChoice",
+    "PendingTurn",
     "PlayerFlag",
     "PlayerState",
     "RelationshipValue",
@@ -155,7 +170,16 @@ __all__ = [
     "SeedChoice",
     "SeedEvent",
     "StateRequirement",
+    "NoEligibleSeedError",
+    "RandomSource",
+    "BASE_LOCATIONS",
+    "BASE_SEEDS",
+    "is_seed_eligible",
+    "make_turn_rng",
+    "prepare_turn",
     "render_fallback_event",
+    "select_candidate_seeds",
+    "start_new_game",
     "validate_narrative_draft",
     # 新种子回合
     "InvalidSeedTurnError",

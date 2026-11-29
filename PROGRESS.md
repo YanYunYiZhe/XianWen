@@ -1,22 +1,20 @@
 # Progress
 
 ## 当前状态
-- 草稿分支 `feat/seed-contract-draft` 已 rebase 到最新 `develop`，暂不合并。
-- 已实现受控内容草案、策略结构、确定性校验和正式 ID 分配。
-- 已实现 ValidatedGeneratedContent 到 GeneratedContentStore 的原子登记。
-- `core/` 已按 state、events、generation、legacy 分包，原有核心导入入口保持不变。
-- Web 仍运行 LegacyGameState 固定事件流程，新 GameState 核心路径尚未接入 Web。
-- 拆包后 66 个测试、ruff、format、mypy 和 build 均通过。
+- 已实现筛选、基础地点/3 条种子、`start_new_game()` 与 `prepare_turn()`。
+- `GameState.pending` 锁定本回合事件和展示文字；再次准备不重抽。
+- 开局准备后只会出现村口事件；不推进年份，不应用效果。
+- 旧 `new_game()` / Web 固定事件流程未改。
+- 草稿分支 `feat/seed-contract-draft` 仍未合并。
 
 ## 下一步
-- 实现候选种子筛选，从基础与生成内容中选出 2-3 个候选。
-- 接入 AI Mock，返回 ContentGenerationDraft 并验证失败回退。
-- 补充存档序列化与恢复测试。
+- 实现 `submit_choice()`：核对 pending、调用 `apply_seed_choice()`、清掉待选。
+- 步骤 4 同时把修为钳在 ≥0。
+- 步骤 5 前再补事件或换地点效果，否则 10 回合只能重复村口两条。
 
 ## 已知问题
-- 条件 DSL 和 `StateRequirement` 求值器尚未实现。
-- `StandardEffect` 白名单和数值边界尚未冻结。
+- 条件 DSL 尚未实现；带 `conditions` 的事件当前不能进入候选池。
+- `cultivation_delta` 尚无下限；开局修为 0 时选强撑选项会变成负数。
 - 生成校验仅支持 cultivation_delta 和 luck_delta；种子回合应用仅支持 cultivation_delta。
-- 生成事件已能转换为 SeedEvent，下一步实现候选种子筛选。
 - 新 `GameState` 的 Web 对接和后续存档迁移尚未完成。
 - `AGENTS.md` 引用的 `docs/plugin-prd-v1.md`、`docs/plugin-spec.md` 与 `docs/adr/` 当前不存在。

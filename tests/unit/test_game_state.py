@@ -22,6 +22,7 @@ def test_default_game_state_has_new_prd_fields() -> None:
     assert isinstance(state.world, WorldSnapshot)
     assert state.chronicle == ()
     assert isinstance(state.foreshadows, ForeshadowBook)
+    assert state.pending is None
 
 
 def test_game_state_is_immutable() -> None:
