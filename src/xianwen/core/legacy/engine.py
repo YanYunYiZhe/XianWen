@@ -5,8 +5,8 @@
 不读取、不修改任何全局可变状态。
 """
 
-from xianwen.core.base_content import MORNING_TRAINING
-from xianwen.core.models import Choice, Event, LegacyGameState, TurnResult
+from xianwen.core.legacy.base_content import MORNING_TRAINING
+from xianwen.core.legacy.models import Choice, Event, LegacyGameState, TurnResult
 
 
 class InvalidEventError(ValueError):

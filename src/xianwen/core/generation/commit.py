@@ -3,13 +3,13 @@
 import json
 from dataclasses import asdict, replace
 
-from xianwen.core.generation_validation import (
+from xianwen.core.generation.validation import (
     ValidatedCharacter,
     ValidatedEvent,
     ValidatedGeneratedContent,
     ValidatedLocation,
 )
-from xianwen.core.world_state import (
+from xianwen.core.state.world_state import (
     CharacterRecord,
     GeneratedContentRecord,
     GeneratedContentStore,

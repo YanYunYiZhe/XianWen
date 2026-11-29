@@ -41,14 +41,20 @@ uv run pytest
 uv build
 ```
 
-## 项目结构（第一阶段）
+## 项目结构
 
 ```text
-src/xianwen/     应用源码（core / plugins / web / ai 由各岗位后续补齐）
-tests/           测试
+src/xianwen/core/state/       玩家与世界状态、世界迁移
+src/xianwen/core/events/      种子、叙事与新回合结算
+src/xianwen/core/generation/  内容提案、校验与登记
+src/xianwen/core/legacy/      当前 Web 使用的固定事件兼容流程
+src/xianwen/web/              页面路由与第一版存档
+tests/                        测试
 .github/workflows/ci.yml
-docs/            产品与分工文档
+docs/                         产品、接口、契约与设计文档
 ```
+
+当前网页仍使用 `legacy/`；新 `GameState` 核心流程尚未接入 Web。
 
 ## 安全提示
 

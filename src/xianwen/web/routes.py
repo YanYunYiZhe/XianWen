@@ -10,14 +10,14 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
-from xianwen.core.engine import (
+from xianwen.core.legacy.engine import (
     InvalidChoiceError,
     InvalidEventError,
     apply_choice,
     get_current_event,
     new_game,
 )
-from xianwen.core.models import LegacyGameState
+from xianwen.core.legacy.models import LegacyGameState
 from xianwen.web.save import SaveFormatError, dump_save, load_save
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"

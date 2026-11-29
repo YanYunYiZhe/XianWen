@@ -5,7 +5,7 @@
 
 from dataclasses import dataclass
 
-from xianwen.core.seed import SeedEvent
+from xianwen.core.events.seed import SeedEvent
 
 
 class InvalidNarrativeDraftError(ValueError):

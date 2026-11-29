@@ -7,7 +7,7 @@
 
 from dataclasses import dataclass
 
-from xianwen.core.seed import Condition, NarrativeBrief, StateRequirement
+from xianwen.core.events.seed import Condition, NarrativeBrief, StateRequirement
 
 
 def _require_text(value: str, field_name: str) -> None:

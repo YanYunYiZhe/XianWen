@@ -2,10 +2,10 @@
 
 from dataclasses import dataclass, field
 
-from xianwen.core.chronicle import ChronicleEntry
-from xianwen.core.foreshadow import ForeshadowBook
-from xianwen.core.player_state import PlayerState
-from xianwen.core.world_state import WorldSnapshot
+from xianwen.core.state.chronicle import ChronicleEntry
+from xianwen.core.state.foreshadow import ForeshadowBook
+from xianwen.core.state.player_state import PlayerState
+from xianwen.core.state.world_state import WorldSnapshot
 
 
 @dataclass(frozen=True, slots=True)

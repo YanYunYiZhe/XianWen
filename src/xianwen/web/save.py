@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from xianwen.core.models import LegacyGameState
+from xianwen.core.legacy.models import LegacyGameState
 
 SAVE_SCHEMA_VERSION = 1
 

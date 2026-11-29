@@ -6,7 +6,14 @@ ValidatedGeneratedContent。这里不修改世界状态。
 
 from dataclasses import dataclass
 
-from xianwen.core.generation import (
+from xianwen.core.events.seed import (
+    Condition,
+    NarrativeBrief,
+    SeedChoice,
+    SeedEvent,
+    StateRequirement,
+)
+from xianwen.core.generation.models import (
     CharacterDraft,
     ContentGenerationDraft,
     ContentGenerationPolicy,
@@ -14,14 +21,7 @@ from xianwen.core.generation import (
     EventDraft,
     LocationDraft,
 )
-from xianwen.core.seed import (
-    Condition,
-    NarrativeBrief,
-    SeedChoice,
-    SeedEvent,
-    StateRequirement,
-)
-from xianwen.core.world_state import StandardEffect, WorldSnapshot
+from xianwen.core.state.world_state import StandardEffect, WorldSnapshot
 
 # 当前最小实现支持的数值型标准效果。
 # 其他效果类型在契约冻结前必须失败关闭，不能假装已经理解。

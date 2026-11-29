@@ -6,12 +6,12 @@ AI 文本只用于展示，不能决定效果。
 
 from dataclasses import dataclass, replace
 
-from xianwen.core.chronicle import ChronicleEntry
-from xianwen.core.game_state import GameState
-from xianwen.core.narrative import RenderedChoice, RenderedEvent
-from xianwen.core.player_state import PlayerState
-from xianwen.core.seed import SeedChoice, SeedEvent
-from xianwen.core.world_state import StandardEffect, advance_world
+from xianwen.core.events.narrative import RenderedChoice, RenderedEvent
+from xianwen.core.events.seed import SeedChoice, SeedEvent
+from xianwen.core.state.chronicle import ChronicleEntry
+from xianwen.core.state.game_state import GameState
+from xianwen.core.state.player_state import PlayerState
+from xianwen.core.state.world_state import StandardEffect, advance_world
 
 
 class InvalidSeedTurnError(ValueError):

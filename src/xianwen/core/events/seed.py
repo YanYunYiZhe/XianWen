@@ -6,7 +6,7 @@
 
 from dataclasses import dataclass
 
-from xianwen.core.world_state import StandardEffect
+from xianwen.core.state.world_state import StandardEffect
 
 
 def _require_text(value: str, field_name: str) -> None:

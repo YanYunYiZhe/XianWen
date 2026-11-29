@@ -5,21 +5,34 @@ StateTransition、build_state_transition、apply_state_transition 和
 advance_world 仅供核心内部使用。插件隔离由 feat/plugin-contract 完成。
 """
 
-from xianwen.core.chronicle import ChronicleEntry
-from xianwen.core.engine import (
-    InvalidChoiceError,
-    InvalidEventError,
-    apply_choice,
-    get_current_event,
-    new_game,
+from xianwen.core.events.narrative import (
+    InvalidNarrativeDraftError,
+    NarrativeChoice,
+    NarrativeDraft,
+    RenderedChoice,
+    RenderedEvent,
+    render_fallback_event,
+    validate_narrative_draft,
 )
-from xianwen.core.foreshadow import (
-    ForeshadowAssessment,
-    ForeshadowBook,
-    ForeshadowRecord,
+from xianwen.core.events.seed import (
+    Condition,
+    NarrativeBrief,
+    SeedChoice,
+    SeedEvent,
+    StateRequirement,
 )
-from xianwen.core.game_state import GameState
-from xianwen.core.generation import (
+from xianwen.core.events.seed_turn import (
+    InvalidSeedTurnError,
+    SeedTurnResult,
+    UnsupportedStandardEffectError,
+    apply_seed_choice,
+)
+from xianwen.core.generation.commit import (
+    EmptyGeneratedContentError,
+    GeneratedContentConflictError,
+    commit_generated_content,
+)
+from xianwen.core.generation.models import (
     CharacterDraft,
     ChoiceDraft,
     ContentGenerationDraft,
@@ -29,12 +42,7 @@ from xianwen.core.generation import (
     EventDraft,
     LocationDraft,
 )
-from xianwen.core.generation_commit import (
-    EmptyGeneratedContentError,
-    GeneratedContentConflictError,
-    commit_generated_content,
-)
-from xianwen.core.generation_validation import (
+from xianwen.core.generation.validation import (
     ContentValidationError,
     ValidatedCharacter,
     ValidatedChoice,
@@ -44,42 +52,34 @@ from xianwen.core.generation_validation import (
     validate_content_generation,
     validated_event_to_seed_event,
 )
-from xianwen.core.models import (
+from xianwen.core.legacy.engine import (
+    InvalidChoiceError,
+    InvalidEventError,
+    apply_choice,
+    get_current_event,
+    new_game,
+)
+from xianwen.core.legacy.models import (
     Choice,
     ChoiceEffect,
     Event,
     LegacyGameState,
     TurnResult,
 )
-from xianwen.core.narrative import (
-    InvalidNarrativeDraftError,
-    NarrativeChoice,
-    NarrativeDraft,
-    RenderedChoice,
-    RenderedEvent,
-    render_fallback_event,
-    validate_narrative_draft,
+from xianwen.core.state.chronicle import ChronicleEntry
+from xianwen.core.state.foreshadow import (
+    ForeshadowAssessment,
+    ForeshadowBook,
+    ForeshadowRecord,
 )
-from xianwen.core.player_state import (
+from xianwen.core.state.game_state import GameState
+from xianwen.core.state.player_state import (
     PlayerFlag,
     PlayerState,
     RelationshipValue,
     ReputationValue,
 )
-from xianwen.core.seed import (
-    Condition,
-    NarrativeBrief,
-    SeedChoice,
-    SeedEvent,
-    StateRequirement,
-)
-from xianwen.core.seed_turn import (
-    InvalidSeedTurnError,
-    SeedTurnResult,
-    UnsupportedStandardEffectError,
-    apply_seed_choice,
-)
-from xianwen.core.world_state import (
+from xianwen.core.state.world_state import (
     CharacterRecord,
     CoreWorldState,
     DynamicWorldState,
