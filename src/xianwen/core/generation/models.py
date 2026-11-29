@@ -277,3 +277,31 @@ class ContentGenerationPolicy:
         bound_types = [bound.effect_type for bound in self.effect_bounds]
         if len(set(bound_types)) != len(bound_types):
             raise ValueError("content_generation_policy effect_bounds must be unique")
+
+
+def default_content_generation_policy() -> ContentGenerationPolicy:
+    """步骤 6 Mock 使用的最小策略；生产默认值仍未冻结。"""
+    return ContentGenerationPolicy(
+        max_locations_per_turn=1,
+        max_characters_per_turn=1,
+        max_events_per_turn=1,
+        max_options_per_event=3,
+        max_effects_per_choice=2,
+        allowed_effect_types=("cultivation_delta", "luck_delta"),
+        effect_bounds=(
+            EffectBound(
+                effect_type="cultivation_delta",
+                min_amount=0,
+                max_amount=2,
+            ),
+            EffectBound(
+                effect_type="luck_delta",
+                min_amount=-1,
+                max_amount=1,
+            ),
+        ),
+        max_total_effect_per_turn=3,
+        forbidden_effect_types=(),
+        max_active_foreshadows=2,
+        max_model_calls_per_turn=3,
+    )

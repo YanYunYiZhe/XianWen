@@ -24,6 +24,7 @@ from xianwen.core.events.narrative import (
     render_fallback_event,
     validate_narrative_draft,
 )
+from xianwen.core.events.pool import collect_seed_pool
 from xianwen.core.events.prepare import make_turn_rng, prepare_turn
 from xianwen.core.events.seed import (
     Condition,
@@ -50,6 +51,7 @@ from xianwen.core.events.submit import (
     PendingTurnMismatchError,
     submit_choice,
 )
+from xianwen.core.events.turn_generator import TurnGenerator
 from xianwen.core.generation.commit import (
     EmptyGeneratedContentError,
     GeneratedContentConflictError,
@@ -64,7 +66,9 @@ from xianwen.core.generation.models import (
     EffectDraft,
     EventDraft,
     LocationDraft,
+    default_content_generation_policy,
 )
+from xianwen.core.generation.replay import seed_event_from_generated_record
 from xianwen.core.generation.validation import (
     ContentValidationError,
     ValidatedCharacter,
@@ -168,6 +172,8 @@ __all__ = [
     "ValidatedGeneratedContent",
     "ValidatedLocation",
     "commit_generated_content",
+    "default_content_generation_policy",
+    "seed_event_from_generated_record",
     "validate_content_generation",
     "validated_event_to_seed_event",
     # 种子与叙事契约
@@ -189,6 +195,8 @@ __all__ = [
     "ENDING_MUNDANE",
     "GameEndedError",
     "MAX_TURNS",
+    "TurnGenerator",
+    "collect_seed_pool",
     "is_seed_eligible",
     "make_turn_rng",
     "prepare_turn",

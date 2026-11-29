@@ -7,13 +7,13 @@
 from collections.abc import Sequence
 from dataclasses import replace
 
-from xianwen.core.events.base_content import BASE_SEEDS
 from xianwen.core.events.endings import (
     GameEndedError,
     resolve_ending,
     should_end_after_turn,
 )
 from xianwen.core.events.narrative import RenderedChoice, RenderedEvent
+from xianwen.core.events.pool import collect_seed_pool
 from xianwen.core.events.seed import SeedEvent
 from xianwen.core.events.seed_turn import (
     InvalidSeedTurnError,
@@ -57,7 +57,7 @@ def submit_choice(
             "submitted version does not match pending prepared_version"
         )
 
-    pool = BASE_SEEDS if seeds is None else tuple(seeds)
+    pool = collect_seed_pool(state, seeds)
     seed = _find_seed(pool, pending.seed_id)
     rendered = _rendered_from_pending(pending)
     result = apply_seed_choice(
