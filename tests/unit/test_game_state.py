@@ -23,6 +23,13 @@ def test_default_game_state_has_new_prd_fields() -> None:
     assert state.chronicle == ()
     assert isinstance(state.foreshadows, ForeshadowBook)
     assert state.pending is None
+    assert state.ended is False
+    assert state.ending_id is None
+
+
+def test_ended_game_requires_ending_id() -> None:
+    with pytest.raises(ValueError, match="ending_id"):
+        GameState(ended=True)
 
 
 def test_game_state_is_immutable() -> None:

@@ -8,6 +8,7 @@ from dataclasses import replace
 from random import Random
 
 from xianwen.core.events.base_content import BASE_SEEDS
+from xianwen.core.events.endings import GameEndedError
 from xianwen.core.events.narrative import RenderedEvent, render_fallback_event
 from xianwen.core.events.seed import SeedEvent
 from xianwen.core.events.selection import RandomSource, select_candidate_seeds
@@ -26,6 +27,9 @@ def prepare_turn(
     seeds: Sequence[SeedEvent] | None = None,
 ) -> GameState:
     """锁定本回合事件。已锁定则不重抽。"""
+    if state.ended:
+        raise GameEndedError("ended game cannot prepare a new turn")
+
     if state.pending is not None:
         return state
 

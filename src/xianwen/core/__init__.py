@@ -9,6 +9,12 @@ from xianwen.core.events.base_content import (
     BASE_LOCATIONS,
     BASE_SEEDS,
 )
+from xianwen.core.events.endings import (
+    ENDING_INITIATED,
+    ENDING_MUNDANE,
+    MAX_TURNS,
+    GameEndedError,
+)
 from xianwen.core.events.narrative import (
     InvalidNarrativeDraftError,
     NarrativeChoice,
@@ -179,6 +185,10 @@ __all__ = [
     "RandomSource",
     "BASE_LOCATIONS",
     "BASE_SEEDS",
+    "ENDING_INITIATED",
+    "ENDING_MUNDANE",
+    "GameEndedError",
+    "MAX_TURNS",
     "is_seed_eligible",
     "make_turn_rng",
     "prepare_turn",

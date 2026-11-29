@@ -8,6 +8,11 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from xianwen.core.events.base_content import BASE_SEEDS
+from xianwen.core.events.endings import (
+    GameEndedError,
+    resolve_ending,
+    should_end_after_turn,
+)
 from xianwen.core.events.narrative import RenderedChoice, RenderedEvent
 from xianwen.core.events.seed import SeedEvent
 from xianwen.core.events.seed_turn import (
@@ -35,6 +40,9 @@ def submit_choice(
     seeds: Sequence[SeedEvent] | None = None,
 ) -> SeedTurnResult:
     """结算锁定回合。效果只来自种子，不来自展示文字。"""
+    if state.ended:
+        raise GameEndedError("ended game cannot submit a choice")
+
     pending = state.pending
     if pending is None:
         raise NoPendingTurnError("no pending turn to submit")
@@ -59,8 +67,15 @@ def submit_choice(
         choice_id,
         expected_version=expected_version,
     )
+    new_state = replace(result.state, pending=None)
+    if should_end_after_turn(state.world.core.turn):
+        new_state = replace(
+            new_state,
+            ended=True,
+            ending_id=resolve_ending(new_state.player.cultivation),
+        )
     return SeedTurnResult(
-        state=replace(result.state, pending=None),
+        state=new_state,
         event_id=result.event_id,
         choice_id=result.choice_id,
         result_text=result.result_text,
