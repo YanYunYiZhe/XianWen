@@ -14,9 +14,7 @@ from xianwen.core.events.seed_turn import apply_seed_choice
 from xianwen.core.events.start import start_new_game
 from xianwen.plugins import load_seed_plugin, load_seed_plugins
 
-PLUGIN_DIR = (
-    Path(__file__).resolve().parents[2] / "plugins" / "official-example"
-)
+PLUGIN_DIR = Path(__file__).resolve().parents[2] / "plugins" / "official-example"
 
 _MANIFEST = """\
 [plugin]
