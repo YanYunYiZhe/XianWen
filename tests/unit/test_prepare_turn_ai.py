@@ -3,8 +3,11 @@
 from dataclasses import replace
 from random import Random
 
+import pytest
+
 from xianwen.ai.mock import MockTurnGenerator
 from xianwen.core import (
+    BASE_SEEDS,
     NarrativeDraft,
     collect_seed_pool,
     prepare_turn,
@@ -12,6 +15,8 @@ from xianwen.core import (
     start_new_game,
     submit_choice,
 )
+from xianwen.core.events.seed import SeedEvent
+from xianwen.core.events.turn_generator import TurnGenerator
 from xianwen.core.generation.models import EffectDraft
 
 
@@ -45,6 +50,21 @@ class _Boom:
 
     def generate_content(self, seed):
         raise RuntimeError("network down")
+
+
+class _Timeout(_Boom):
+    def generate_narrative(self, candidates: tuple[SeedEvent, ...]) -> NarrativeDraft:
+        raise TimeoutError("simulated model timeout")
+
+
+class _InvalidChoice(_BadNarrative):
+    def generate_narrative(self, candidates: tuple[SeedEvent, ...]) -> NarrativeDraft:
+        draft = MockTurnGenerator().generate_narrative(candidates)
+        first, *remaining = draft.choices
+        return replace(
+            draft,
+            choices=(replace(first, choice_id="invented_choice"), *remaining),
+        )
 
 
 class _IllegalContent:
@@ -132,6 +152,39 @@ def test_generator_exception_falls_back() -> None:
     assert state.pending is not None
     assert state.pending.scene_text == morning.fallback_scene_text
     assert state.world.dynamic.generated_content.events == ()
+
+
+@pytest.mark.parametrize(
+    "generator",
+    [None, _InvalidChoice(), _Timeout()],
+    ids=["no-generator", "invalid-choice", "timeout"],
+)
+def test_fallback_turn_can_be_submitted(generator: TurnGenerator | None) -> None:
+    morning = next(seed for seed in BASE_SEEDS if seed.id == "base.morning_training")
+    started = start_new_game()
+    prepared = prepare_turn(started, Random(0), seeds=(morning,), generator=generator)
+
+    pending = prepared.pending
+    assert pending is not None
+    assert pending.seed_id == morning.id
+    assert pending.scene_text == morning.fallback_scene_text
+    assert [
+        (choice.choice_id, choice.display_text, choice.result_text)
+        for choice in pending.choices
+    ] == [
+        (choice.id, choice.fallback_label, choice.fallback_result_text)
+        for choice in morning.choices
+    ]
+    assert prepared.world == started.world
+
+    choice = pending.choices[0]
+    result = submit_choice(
+        prepared, pending.seed_id, choice.choice_id, pending.prepared_version
+    )
+    assert result.result_text == choice.result_text
+    assert result.state.player.cultivation == started.player.cultivation + 1
+    assert result.state.world.core.year == started.world.core.year + 1
+    assert result.state.pending is None
 
 
 def test_mock_commits_content_without_advancing_year() -> None:

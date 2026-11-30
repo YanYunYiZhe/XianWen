@@ -28,6 +28,18 @@ uv run uvicorn xianwen.main:app --reload
 
 健康检查：访问 `http://127.0.0.1:8000/health`，应返回 `{"status":"ok","service":"xianwen"}`。
 
+### 命令行试玩真实叙事
+
+在当前 PowerShell 会话设置 DeepSeek Key，将占位符换成自己的 Key。
+
+```powershell
+$env:XIANWEN_MODEL_API_KEY = "YOUR_API_KEY_HERE"
+uv run python -m xianwen.ai.demo
+Remove-Item Env:XIANWEN_MODEL_API_KEY
+```
+
+命令会显示叙事来源并等待选择编号。没有 Key 或模型请求失败时使用后备文本。这个入口走新版核心，浏览器仍使用旧回合。
+
 ## 质量命令
 
 本地与 CI 使用同一组命令：
