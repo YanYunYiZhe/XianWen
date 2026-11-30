@@ -1,15 +1,15 @@
 # Progress
 
 ## 当前状态
-- `develop` HEAD `f892710`：新版核心步骤 1–7 与 A–E 分工文档已就位。
-- PR #5（插件契约）和 #9（加载器）已 rebase 到 `f892710`，GitHub Actions 通过，待 Review 合并。
-- 加载器、注册表和测试改用 `core.legacy` 旧回合接口；`get_current_event()` 仍只返回基础事件。
+- `develop` HEAD `9d8d6d2`：PR #5（插件契约）与 #9（加载器）已合并，GitHub Actions 通过。
+- 加载器支持目录扫描与失败隔离，插件事件转成 `core.legacy` 旧回合类型；`get_current_event()` 仍只返回基础事件。
+- `docs/plugin-spec.md` 定义 `api_version = "1"`：唯一效果 `cultivation_delta`，每个事件 2–4 个选项，ID 带插件命名空间。
 - Web 仍走 `LegacyGameState`，新 Web 与存档迁移未开始。
 
 ## 下一步
-- C 复审 PR #5；合并后再 rebase #9，`docs/plugin-spec.md` 会随 #5 进入 `develop`。
-- A、C 审核 #9；加载器合并后 C 再接示例插件（PR #4）。
+- C 按契约接示例插件（PR #4），把插件事件接入候选与回合。
 - A：筛选边界、移动、世界线与第 3/6/10 年节点。
+- D：迁移新版 Web 与存档；E：复核 CI 并接主模型与评审 agent。
 
 ## 已知问题
 - 基础 10 回合可达性、`time_slots`、权重 0、更多效果和世界线节点未完成。
