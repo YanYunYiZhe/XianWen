@@ -189,9 +189,7 @@ def test_missing_payoff_expires_only_the_due_foreshadow() -> None:
     prepared = _lock_seed(_with_later_foreshadow(), "base.morning_training")
     assert prepared.pending is not None
     due_ids = tuple(
-        record.id
-        for record in prepared.foreshadows.records
-        if record.status == "due"
+        record.id for record in prepared.foreshadows.records if record.status == "due"
     )
 
     assert due_ids == prepared.pending.due_foreshadow_ids
