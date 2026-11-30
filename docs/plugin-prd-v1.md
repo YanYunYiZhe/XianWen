@@ -1,0 +1,126 @@
+# 插件平台 v1 设计与 SPI 草案
+
+- 状态：草案，2026-11-30，待 A、C、D 评审后冻结
+- 维护：B（插件平台）
+- 配套文档：`docs/plugin-spec.md`（作者向格式说明）、`docs/契约文档.md`（数据契约）
+- 代码：`src/xianwen/plugins/`
+
+## 0. 一句话
+
+插件只报价数据和受限效果提案；核心负责校验、分配正式 ID、登记并应用；宿主负责调用时序、失败隔离和存档。
+
+## 1. 范围
+
+课程要求：一种扩展机制，以及一个由非核心成员开发的独立扩展。v1 的四类 SPI 按 M1–M4 分批落地：
+
+- v1 做：内容注册、玩家交互、回合观察与提案、私有状态与结构化展示、单插件故障隔离。
+- v1 不做：执行插件自带的 Python 代码（只读 TOML）、热更新、插件 HTML/JS、插件直接改状态。
+
+## 2. 两代运行环境
+
+| `api_version` | 目标 | 编译产物 | 状态 |
+| --- | --- | --- | --- |
+| `"1"` | legacy 回合（当前 Web） | `core.legacy.models.Event` | 已合并 |
+| `"2"` | 新 `GameState` 种子回合 | `core.events.seed.SeedEvent` | 本 PR 原型 |
+
+同一份插件目录、同一套 TOML；`api_version` 决定编译目标。`"1"` 已冻结，不再加字段；新能力只加在 `"2"`。
+
+`"2"` 相对 `"1"` 新增的可选事件字段：`category`、`weight`、`tags`、`location_ids`、`time_slots`、`character_ids`、`required_state`。效果暂时仍只有 `cultivation_delta`。
+
+## 3. 四类 SPI
+
+### 3.1 内容注册（M1，本 PR）
+
+- 输入：`plugin.toml` + `content/events.toml`。
+- 输出：`LoadedSeedPlugin`，其中每个事件是可信 `SeedEvent`。
+- 宿主：启动或新局时调用 `load_seed_plugins(root)`；把 `(*BASE_SEEDS, *registry.events)` 作为 `prepare_turn(state, rng, seeds=...)` 的候选池。
+- 校验：插件 ID 命名空间、2–4 个选项、效果白名单、权重非负、`required_state` 范围、未知字段拒绝。
+- 失败：抛 `PluginLoadError`，整插件拒绝；其他插件与基础内容继续。
+- 现状：`src/xianwen/plugins/seed_loader.py`、`seed_registry.py`，6 条单测。
+
+### 3.2 玩家交互（M3）
+
+- 插件声明 action：`id`、适用条件（只读投影）、参数 schema、`StandardEffect` 提案。
+- 宿主校验 action 当前是否可用，再统一结算；插件不接触 `GameState`。
+- 输出：展示文本 + 效果提案；失败时该 action 不可用或回退后备文本，不中断回合。
+
+### 3.3 回合观察与提案（M2）
+
+- 插件读取公开只读投影（`PlayerState` / `WorldSnapshot` 的公开子集），返回候选 `SeedEvent` 或 `StandardEffect` 提案。
+- 宿主决定调用顺序（按插件 ID）、每次预算、随机源（复用 `make_turn_rng`）和失败处理。
+- 失败：跳过该提案并记录错误，本回合继续。
+
+### 3.4 私有状态与展示（M2 / M4）
+
+- 存储：`WorldSnapshot.dynamic.plugin_states`（`PluginStateRecord`：`plugin_id`、`key`、JSON scalar）。
+- 读写：结算后写、准备前读；只允许本插件命名空间，不得写玩家或世界权威字段。
+- 展示：插件返回结构化 view model；D 负责渲染，不执行插件 HTML/JS。
+- 版本不符或异常：禁用该插件，回退基础内容。
+
+## 4. 调用时序
+
+```text
+启动/新局
+  1. load_seed_plugins(plugins_dir) -> registry
+  2. prepare_turn(state, rng, seeds=(*BASE_SEEDS, *registry.events))   # M1
+  3. 核心筛选并锁定本回合
+  4. 插件提案：读私有状态与投影，追加候选/效果                      # M2
+
+玩家选择
+  5. submit_choice
+  6. 核心校验并应用 StandardEffect
+  7. 插件结算观察；只提案，不写状态                                 # M3
+  8. 核心提交新快照；持久层保存 plugin_states、plugin_versions      # M2 + D
+```
+
+## 5. 版本、ID 与冲突
+
+- 插件 ID：`^[a-z][a-z0-9-]*$`，不能是 `base`；目录名必须等于 ID。
+- 事件 ID：`<plugin-id>.<事件名>`；选项 ID 只需事件内唯一。
+- `api_version` 表示不兼容的契约代际；新增效果或调用时序必须升版本，不原地加字段。
+- 重复：插件 ID 重复时后加载者被拒绝；同一插件内事件 ID 重复拒绝整个插件。
+- 禁用：宿主不加载该目录；运行期异常时本回合禁用该插件。
+
+## 6. 效果白名单与核心边界
+
+- 当前 `apply_seed_choice` 只接受 `cultivation_delta`，未知效果 fail closed。
+- 新增效果流程：A 定义 `StandardEffect` 类型、校验和数值范围并加测试；B 在加载器白名单加键；插件使用新的 `api_version`。
+- 插件不得提交 `StateTransition`、`PlayerState` 或 `WorldSnapshot`。
+
+## 7. 验收口径
+
+| 验收项 | 验证方式 |
+| --- | --- |
+| C 只靠公开接口做有状态插件 | 启用后对话/好感/任务可玩；禁用后玩法明显不同 |
+| 接入插件不改 `core/` | 插件 PR 只动 `plugins/` 与测试 |
+| 单插件故障隔离 | 坏插件不影响基础事件（已有测试） |
+| 冲突与恢复 | 重复 ID、版本不符、刷新恢复都有测试 |
+| 数据边界 | 插件只写 `plugin_states`；效果经核心校验 |
+
+C 的 5 条集成测试（PR #4）对应关系：
+
+1. 启用后注册 → M1 可启用。
+2. 禁用后不出现 → 需要 M4 的启用/禁用配置。
+3. 插件事件完成状态迁移 → M1 可启用，当前仅 `cultivation_delta`。
+4. 存档恢复 → 依赖 M2 与 D 的存档迁移。
+5. 坏插件不影响基础事件 → M1 可启用。
+
+## 8. 里程碑
+
+| 阶段 | 内容 | 依赖 |
+| --- | --- | --- |
+| M1 | 内容注册 v2（本 PR） | 无 |
+| M2 | 私有状态 + 回合提案 | A 的 `StandardEffect` 扩展、D 的存档 |
+| M3 | 玩家交互 | M2、A 的结算入口 |
+| M4 | 展示 + 启用/禁用配置 | D 的页面 |
+| M5 | 冻结 v2 契约，更新三份文档 | M1–M4 |
+
+## 9. 待确认
+
+- A：`StandardEffect` 扩展清单和数值范围；`prepare_turn` 是否需要独立的插件种子来源参数（现在由调用方拼 `seeds`）。
+- C：v2 事件格式是否足够表达人物、好感度和任务链。
+- D：展示字段、存档中的 `plugin_states` / `plugin_versions`、启用/禁用配置放在哪里。
+
+## 10. 本 PR 的范围
+
+只做 M1：加载器、注册表、模型与单测，以及本文件和三份契约文档的同步；不改 `core/`、不改 Web、不改存档。
