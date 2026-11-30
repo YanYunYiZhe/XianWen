@@ -1,11 +1,12 @@
 # XianWen 插件契约 v1
 
-- 状态：第一周有效
-- 更新时间：2026-11-24
-- 适用代码：`develop` 上的 `LegacyGameState` 兼容回合，以及 `Event`、`Choice`、`ChoiceEffect`
-- 读者：插件作者和后续的加载器实现
+- 状态：v1 已合并；v2 草案
+- 更新时间：2026-11-30
+- 适用代码：`api_version = "1"` 服务 `LegacyGameState` 兼容回合；`"2"` 服务新种子回合，见第 10 节
+- 读者：插件作者和加载器实现
+- 平台设计、调用时序与验收：`docs/plugin-prd-v1.md`
 
-本文是第一周纯数据插件的文件格式。v1 只服务 `LegacyGameState` 兼容回合，效果只使用 `ChoiceEffect.cultivation_delta`。接入 `StandardEffect` 留到下一版 `api_version`。
+本文是第一周纯数据插件的文件格式。v1 只服务 `LegacyGameState` 兼容回合，效果只使用 `ChoiceEffect.cultivation_delta`。接入 `StandardEffect` 留到 `api_version = "2"`。
 
 加载器按本文把插件事件转换成核心公开类型。插件不读取、不修改 `GameState`。
 
@@ -180,15 +181,55 @@ effect = { cultivation_delta = 0 }
 
 同一个 `events.toml` 里用下一个 `[[events]]` 开始另一个事件。后一个事件的选项只属于它自己。地点背景写在 `fallback_scene_text` 里。不要写 `location_id`、`location_name` 或 `locations.toml`。
 
-## 9. 加载器完成前
+## 9. 加载器（v1，已实现）
 
-本文还没有加载函数，也没有 pytest 入口。加载器会另开 PR。在那之前，示例插件的集成测试保持跳过，不能把未执行的加载写成成功。
+`src/xianwen/plugins/loader.py` 已按本文把插件事件编译成 legacy `Event`，由 `load_plugins(root)` 扫描并注册；失败插件被隔离，基础事件仍可用。对应测试见 `tests/unit/test_plugin_loader.py`。
 
-加载器 PR 需要证明：
+## 10. api_version = "2"（草案）
 
-- 带注释和空行的合法插件能转成核心 `Event` 并注册。
-- 同一个插件里的多个事件都会注册。
-- 缺少 `fallback_scene_text` 或 `fallback_result_text` 时抛出 `PluginLoadError`。
-- 事件 ID 不属于插件命名空间时抛出 `PluginLoadError`。
-- 失败异常上能读到该插件的 `plugin_id` 和 `reason`。
-- 该插件失败后，`base.morning_training` 仍然可以游玩。
+v2 把同一套目录编译成新种子回合的 `SeedEvent`，供 `prepare_turn(state, rng, seeds=(*BASE_SEEDS, *registry.events))` 使用。平台设计与验收见 `docs/plugin-prd-v1.md`；本节的格式在评审通过前视为草案。
+
+与 v1 的差异：
+
+- `plugin.toml` 的 `api_version` 必须是 `"2"`；其余字段与 v1 相同。
+- 事件新增可选字段：`category`、`weight`、`tags`、`location_ids`、`time_slots`、`character_ids`、`required_state`。
+- 选项新增可选字段 `result_hint`；`effect` 的格式不变，仍只有 `cultivation_delta`。
+- 默认值：`category = "plugin"`；`weight = 1`；`ai_prompt` 取 `fallback_scene_text`；`result_hint` 取 `fallback_result_text`。
+
+```toml
+[plugin]
+id = "official-example"
+name = "官方示例插件"
+version = "0.1.0"
+api_version = "2"
+```
+
+```toml
+[[events]]
+id = "official-example.meet_traveler"
+fallback_scene_text = "青石镇外，一位旅人正在歇脚。"
+category = "social"
+weight = 2
+tags = ["traveler"]
+required_state = { min_year = 2 }
+
+[[events.choices]]
+id = "talk"
+fallback_label = "上前攀谈"
+fallback_result_text = "你与旅人论道，修为有所增长。"
+result_hint = "旅人愿意多聊几句，你从吐纳法中有所得。"
+effect = { cultivation_delta = 1 }
+
+[[events.choices]]
+id = "leave"
+fallback_label = "绕开离开"
+fallback_result_text = "你继续赶路，修为没有变化。"
+effect = { cultivation_delta = 0 }
+```
+
+v2 目前的边界：
+
+- 效果仍只有 `cultivation_delta`，其他效果键会被拒绝；新增效果需要先由核心扩展 `StandardEffect`。
+- `time_slots` 目前只声明、不生效：核心筛选器 `is_seed_eligible` 还没读取这个字段，写了也不会限制事件出现的时段；等核心实现时间段筛选后才起作用。
+- `conditions` 尚未开放（核心筛选器对非空条件一律排除）。
+- 插件私有状态、玩家交互和展示数据尚未实现（M2–M4）。

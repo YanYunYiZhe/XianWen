@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from xianwen.core.events.seed import SeedEvent
 from xianwen.core.legacy.models import Event
 from xianwen.plugins.errors import PluginLoadError
 
@@ -27,4 +28,28 @@ class PluginRegistry:
     @property
     def events(self) -> tuple[Event, ...]:
         """已注册的插件事件，不包含基础事件。"""
+        return tuple(event for plugin in self.plugins for event in plugin.events)
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedSeedPlugin:
+    """一份编译成新种子回合事件的纯数据插件。"""
+
+    id: str
+    name: str
+    version: str
+    api_version: str
+    events: tuple[SeedEvent, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SeedPluginRegistry:
+    """api_version = "2" 插件的一次目录扫描结果。"""
+
+    plugins: tuple[LoadedSeedPlugin, ...] = ()
+    errors: tuple[PluginLoadError, ...] = ()
+
+    @property
+    def events(self) -> tuple[SeedEvent, ...]:
+        """已注册的插件种子事件，不包含基础事件。"""
         return tuple(event for plugin in self.plugins for event in plugin.events)

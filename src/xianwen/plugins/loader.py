@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import re
-import tomllib
 from pathlib import Path
 from typing import Any
 
 from xianwen.core.legacy.base_content import MORNING_TRAINING
 from xianwen.core.legacy.models import Choice, ChoiceEffect, Event
+from xianwen.plugins._toml import (
+    exact_identifier,
+    read_toml,
+    reject_unknown,
+    required_text,
+)
 from xianwen.plugins.errors import PluginLoadError
 from xianwen.plugins.models import LoadedPlugin
 
@@ -34,35 +39,19 @@ def load_plugin(
 
     manifest_path = directory / "plugin.toml"
     events_path = directory / "content" / "events.toml"
-    manifest = _read_toml(manifest_path, folder_name)
+    manifest = read_toml(manifest_path, folder_name)
     plugin_id = _manifest_id(manifest, folder_name)
     _validate_manifest(manifest, directory, plugin_id)
-    document = _read_toml(events_path, plugin_id)
+    document = read_toml(events_path, plugin_id)
     events = _validate_events(document, plugin_id, reserved_event_ids)
     plugin = manifest["plugin"]
     return LoadedPlugin(
         id=plugin_id,
-        name=_required_text(plugin["name"], "plugin.name", plugin_id),
-        version=_required_text(plugin["version"], "plugin.version", plugin_id),
+        name=required_text(plugin["name"], "plugin.name", plugin_id),
+        version=required_text(plugin["version"], "plugin.version", plugin_id),
         api_version="1",
         events=events,
     )
-
-
-def _read_toml(path: Path, plugin_id: str) -> dict[str, Any]:
-    try:
-        if not path.is_file():
-            raise PluginLoadError(plugin_id, f"missing {path.name}")
-        text = path.read_text(encoding="utf-8")
-    except UnicodeError as exc:
-        raise PluginLoadError(plugin_id, f"{path.name} must be UTF-8") from exc
-    except OSError as exc:
-        raise PluginLoadError(plugin_id, f"cannot read {path.name}") from exc
-    try:
-        data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as exc:
-        raise PluginLoadError(plugin_id, f"invalid TOML in {path.name}") from exc
-    return data
 
 
 def _manifest_id(manifest: dict[str, Any], folder_name: str) -> str:
@@ -80,11 +69,11 @@ def _validate_manifest(
     directory: Path,
     plugin_id: str,
 ) -> None:
-    _reject_unknown(set(manifest), {"plugin"}, "plugin.toml", plugin_id)
+    reject_unknown(set(manifest), {"plugin"}, "plugin.toml", plugin_id)
     plugin = manifest.get("plugin")
     if not isinstance(plugin, dict):
         raise PluginLoadError(plugin_id, "plugin.toml must contain [plugin]")
-    _reject_unknown(set(plugin), _PLUGIN_FIELDS, "[plugin]", plugin_id)
+    reject_unknown(set(plugin), _PLUGIN_FIELDS, "[plugin]", plugin_id)
     for field_name in ("id", "name", "version", "api_version"):
         if field_name not in plugin:
             raise PluginLoadError(plugin_id, f"missing plugin.{field_name}")
@@ -97,8 +86,8 @@ def _validate_manifest(
         raise PluginLoadError(plugin_id, "plugin.id is not a valid namespace")
     if directory.name != declared_id:
         raise PluginLoadError(plugin_id, "directory name must equal plugin.id")
-    _required_text(plugin["name"], "plugin.name", plugin_id)
-    _required_text(plugin["version"], "plugin.version", plugin_id)
+    required_text(plugin["name"], "plugin.name", plugin_id)
+    required_text(plugin["version"], "plugin.version", plugin_id)
     api_version = plugin["api_version"]
     if api_version != "1" or not isinstance(api_version, str):
         raise PluginLoadError(plugin_id, 'plugin.api_version must be "1"')
@@ -109,7 +98,7 @@ def _validate_events(
     plugin_id: str,
     reserved_event_ids: frozenset[str],
 ) -> tuple[Event, ...]:
-    _reject_unknown(set(document), {"events"}, "events.toml", plugin_id)
+    reject_unknown(set(document), {"events"}, "events.toml", plugin_id)
     raw_events = document.get("events")
     if not isinstance(raw_events, list) or not raw_events:
         raise PluginLoadError(plugin_id, "events.toml must contain at least one event")
@@ -128,11 +117,11 @@ def _validate_events(
 
 
 def _validate_event(raw_event: dict[str, Any], plugin_id: str) -> Event:
-    _reject_unknown(set(raw_event), _EVENT_FIELDS, "event", plugin_id)
+    reject_unknown(set(raw_event), _EVENT_FIELDS, "event", plugin_id)
     for field_name in _EVENT_FIELDS:
         if field_name not in raw_event:
             raise PluginLoadError(plugin_id, f"missing event.{field_name}")
-    event_id = _exact_identifier(raw_event["id"], "event.id", plugin_id)
+    event_id = exact_identifier(raw_event["id"], "event.id", plugin_id)
     prefix, separator, event_name = event_id.partition(".")
     if (
         separator != "."
@@ -144,7 +133,7 @@ def _validate_event(raw_event: dict[str, Any], plugin_id: str) -> Event:
             plugin_id,
             f"event id {event_id} is outside namespace {plugin_id}",
         )
-    scene_text = _required_text(
+    scene_text = required_text(
         raw_event["fallback_scene_text"],
         "event.fallback_scene_text",
         plugin_id,
@@ -167,17 +156,17 @@ def _validate_event(raw_event: dict[str, Any], plugin_id: str) -> Event:
 
 
 def _validate_choice(raw_choice: dict[str, Any], plugin_id: str) -> Choice:
-    _reject_unknown(set(raw_choice), _CHOICE_FIELDS, "choice", plugin_id)
+    reject_unknown(set(raw_choice), _CHOICE_FIELDS, "choice", plugin_id)
     for field_name in _CHOICE_FIELDS:
         if field_name not in raw_choice:
             raise PluginLoadError(plugin_id, f"missing choice.{field_name}")
-    choice_id = _exact_identifier(raw_choice["id"], "choice.id", plugin_id)
+    choice_id = exact_identifier(raw_choice["id"], "choice.id", plugin_id)
     if not _CHOICE_ID.fullmatch(choice_id):
         raise PluginLoadError(plugin_id, f"choice id {choice_id} is invalid")
     effect = raw_choice["effect"]
     if not isinstance(effect, dict):
         raise PluginLoadError(plugin_id, "choice.effect must be a table")
-    _reject_unknown(set(effect), _EFFECT_FIELDS, "effect", plugin_id)
+    reject_unknown(set(effect), _EFFECT_FIELDS, "effect", plugin_id)
     if "cultivation_delta" not in effect:
         raise PluginLoadError(plugin_id, "missing effect.cultivation_delta")
     delta = effect["cultivation_delta"]
@@ -185,42 +174,15 @@ def _validate_choice(raw_choice: dict[str, Any], plugin_id: str) -> Choice:
         raise PluginLoadError(plugin_id, "effect.cultivation_delta must be an integer")
     return Choice(
         id=choice_id,
-        label=_required_text(
+        label=required_text(
             raw_choice["fallback_label"],
             "choice.fallback_label",
             plugin_id,
         ),
-        result_text=_required_text(
+        result_text=required_text(
             raw_choice["fallback_result_text"],
             "choice.fallback_result_text",
             plugin_id,
         ),
         effect=ChoiceEffect(cultivation_delta=delta),
     )
-
-
-def _exact_identifier(value: object, field_name: str, plugin_id: str) -> str:
-    if not isinstance(value, str) or not value or value != value.strip():
-        raise PluginLoadError(plugin_id, f"{field_name} must be a non-empty string")
-    return value
-
-
-def _required_text(value: object, field_name: str, plugin_id: str) -> str:
-    if not isinstance(value, str):
-        raise PluginLoadError(plugin_id, f"{field_name} must be a string")
-    text = value.strip()
-    if not text:
-        raise PluginLoadError(plugin_id, f"{field_name} must not be empty")
-    return text
-
-
-def _reject_unknown(
-    actual: set[str],
-    allowed: set[str] | frozenset[str],
-    location: str,
-    plugin_id: str,
-) -> None:
-    unknown = actual - set(allowed)
-    if unknown:
-        names = ", ".join(sorted(unknown))
-        raise PluginLoadError(plugin_id, f"unknown {location} field: {names}")
