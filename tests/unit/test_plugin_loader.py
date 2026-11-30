@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from xianwen.core.engine import apply_choice, get_current_event, new_game
+from xianwen.core.legacy.engine import apply_choice, get_current_event, new_game
 from xianwen.plugins import PluginLoadError, load_plugin, load_plugins
 
 _MANIFEST = """\

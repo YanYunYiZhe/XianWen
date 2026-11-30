@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from xianwen.core.base_content import MORNING_TRAINING
+from xianwen.core.legacy.base_content import MORNING_TRAINING
 from xianwen.plugins.errors import PluginLoadError
 from xianwen.plugins.loader import load_plugin
 from xianwen.plugins.models import LoadedPlugin, PluginRegistry

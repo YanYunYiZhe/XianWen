@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from xianwen.core.models import Event
+from xianwen.core.legacy.models import Event
 from xianwen.plugins.errors import PluginLoadError
 
 

@@ -7,8 +7,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from xianwen.core.base_content import MORNING_TRAINING
-from xianwen.core.models import Choice, ChoiceEffect, Event
+from xianwen.core.legacy.base_content import MORNING_TRAINING
+from xianwen.core.legacy.models import Choice, ChoiceEffect, Event
 from xianwen.plugins.errors import PluginLoadError
 from xianwen.plugins.models import LoadedPlugin
 
