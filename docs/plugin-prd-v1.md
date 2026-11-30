@@ -29,11 +29,11 @@
 
 ## 3. 四类 SPI
 
-### 3.1 内容注册（M1，本 PR）
+### 3.1 内容注册（M1，已实现）
 
 - 输入：`plugin.toml` + `content/events.toml`。
 - 输出：`LoadedSeedPlugin`，其中每个事件是可信 `SeedEvent`。
-- 宿主：启动或新局时调用 `load_seed_plugins(root)`；把 `(*BASE_SEEDS, *registry.events)` 作为 `prepare_turn(state, rng, seeds=...)` 的候选池。
+- 宿主：启动或新局时调用 `load_seed_plugins(root)`（默认读取 `root/plugins.toml` 的 `enabled` 列表）；把 `(*BASE_SEEDS, *registry.events)` 作为 `prepare_turn(state, rng, seeds=...)` 的候选池。
 - 校验：插件 ID 命名空间、2–4 个选项、效果白名单、权重非负、`required_state` 范围、未知字段拒绝。
 - 失败：抛 `PluginLoadError`，整插件拒绝；其他插件与基础内容继续。
 - 现状：`src/xianwen/plugins/seed_loader.py`、`seed_registry.py`，6 条单测。
@@ -56,6 +56,13 @@
 - 读写：结算后写、准备前读；只允许本插件命名空间，不得写玩家或世界权威字段。
 - 展示：插件返回结构化 view model；D 负责渲染，不执行插件 HTML/JS。
 - 版本不符或异常：禁用该插件，回退基础内容。
+
+### 3.5 启用与禁用（M4，已实现配置）
+
+- 配置：插件根目录的 `plugins.toml` 写 `enabled = ["official-example"]`；文件不存在或没有 `enabled` 键时全部启用，`enabled = []` 表示一个都不启用。
+- 调用：`load_seed_plugins(root)` 自动读配置；`load_seed_plugins(root, enabled=frozenset({...}))` 覆盖文件。v1 的 `load_plugins` 同理。
+- 结果：被禁用的插件不加载、不校验，记在 `registry.disabled`，不会进 `errors`，也不会进 `registry.events`。
+- 失败：配置本身非法（未知字段、`enabled` 不是字符串列表）抛 `PluginConfigError`，不静默忽略。
 
 ## 4. 调用时序
 
@@ -100,7 +107,7 @@
 C 的 5 条集成测试（PR #4）对应关系：
 
 1. 启用后注册 → M1 可启用。
-2. 禁用后不出现 → 需要 M4 的启用/禁用配置。
+2. 禁用后不出现 → M4 配置已实现，可用 `enabled=frozenset()` 或 `plugins.toml` 验证。
 3. 插件事件完成状态迁移 → M1 可启用，当前仅 `cultivation_delta`。
 4. 存档恢复 → 依赖 M2 与 D 的存档迁移。
 5. 坏插件不影响基础事件 → M1 可启用。
@@ -112,15 +119,15 @@ C 的 5 条集成测试（PR #4）对应关系：
 | M1 | 内容注册 v2（本 PR） | 无 |
 | M2 | 私有状态 + 回合提案 | A 的 `StandardEffect` 扩展、D 的存档 |
 | M3 | 玩家交互 | M2、A 的结算入口 |
-| M4 | 展示 + 启用/禁用配置 | D 的页面 |
+| M4 | 启用/禁用配置（已实现） + 展示（D 的页面） | D 的页面 |
 | M5 | 冻结 v2 契约，更新三份文档 | M1–M4 |
 
 ## 9. 待确认
 
 - A：`StandardEffect` 扩展清单和数值范围；`prepare_turn` 是否需要独立的插件种子来源参数（现在由调用方拼 `seeds`）。
 - C：v2 事件格式是否足够表达人物、好感度和任务链。
-- D：展示字段、存档中的 `plugin_states` / `plugin_versions`、启用/禁用配置放在哪里。
+- D：展示字段、存档中的 `plugin_states` / `plugin_versions`（启停配置已定为 `plugins/plugins.toml`）。
 
 ## 10. 本 PR 的范围
 
-只做 M1：加载器、注册表、模型与单测，以及本文件和三份契约文档的同步；不改 `core/`、不改 Web、不改存档。
+M1 内容注册已合入；本 PR 追加 M4 的启用/禁用配置（`plugins.toml`、`load_seed_plugins(..., enabled=...)`、`registry.disabled`）和对应测试、文档；不改 `core/`、不改 Web、不改存档。

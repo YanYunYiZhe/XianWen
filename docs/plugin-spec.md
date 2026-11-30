@@ -233,3 +233,34 @@ v2 目前的边界：
 - `time_slots` 目前只声明、不生效：核心筛选器 `is_seed_eligible` 还没读取这个字段，写了也不会限制事件出现的时段；等核心实现时间段筛选后才起作用。
 - `conditions` 尚未开放（核心筛选器对非空条件一律排除）。
 - 插件私有状态、玩家交互和展示数据尚未实现（M2–M4）。
+
+## 11. 启用与禁用（M4）
+
+默认全部启用。宿主在插件根目录放一个 `plugins.toml`：
+
+```toml
+# plugins/plugins.toml
+enabled = ["official-example"]
+```
+
+- 文件不存在或没有 `enabled` 键：全部启用。
+- `enabled = []`：一个都不启用。
+- 列表里不存在的插件 ID：忽略。
+- 被禁用的插件不加载、不校验，不会出现在 `registry.plugins` / `registry.events`，而是记在 `registry.disabled`。
+
+调用方式（v1、v2 一致）：
+
+```python
+from pathlib import Path
+
+from xianwen.plugins import load_seed_plugins
+
+registry = load_seed_plugins(Path("plugins"))  # 读 plugins/plugins.toml
+registry = load_seed_plugins(  # 显式覆盖文件
+    Path("plugins"),
+    enabled=frozenset({"official-example"}),
+)
+registry = load_seed_plugins(Path("plugins"), enabled=frozenset())  # 全部禁用
+```
+
+配置写错（未知字段、`enabled` 不是字符串列表）会抛 `PluginConfigError`，不会静默当作“全部启用”。
