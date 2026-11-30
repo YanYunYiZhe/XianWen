@@ -3,21 +3,35 @@
 from pathlib import Path
 
 from xianwen.core.events.base_content import BASE_SEEDS
+from xianwen.plugins.config import resolve_enabled_plugin_ids
 from xianwen.plugins.errors import PluginLoadError
 from xianwen.plugins.models import LoadedSeedPlugin, SeedPluginRegistry
 from xianwen.plugins.seed_loader import load_seed_plugin
 
 
-def load_seed_plugins(root: Path) -> SeedPluginRegistry:
-    """按目录名顺序加载 root 下的 v2 插件。不修改基础事件。"""
+def load_seed_plugins(
+    root: Path,
+    *,
+    enabled: frozenset[str] | None = None,
+) -> SeedPluginRegistry:
+    """按目录名顺序加载 root 下的 v2 插件。不修改基础事件。
+
+    ``enabled`` 为 None 时读取 ``root/plugins.toml``；配置文件不存在则全部启用。
+    显式传入的集合优先于配置文件。
+    """
     if not root.is_dir():
         raise PluginLoadError("", "plugin root is not a directory")
 
+    allowed = resolve_enabled_plugin_ids(root, enabled)
     plugins: list[LoadedSeedPlugin] = []
     errors: list[PluginLoadError] = []
+    disabled: list[str] = []
     seen_plugin_ids: set[str] = set()
     seen_event_ids: set[str] = {seed.id for seed in BASE_SEEDS}
     for directory in sorted(path for path in root.iterdir() if path.is_dir()):
+        if allowed is not None and directory.name not in allowed:
+            disabled.append(directory.name)
+            continue
         try:
             loaded = load_seed_plugin(
                 directory,
@@ -35,4 +49,8 @@ def load_seed_plugins(root: Path) -> SeedPluginRegistry:
         seen_plugin_ids.add(loaded.id)
         seen_event_ids.update(event.id for event in loaded.events)
         plugins.append(loaded)
-    return SeedPluginRegistry(plugins=tuple(plugins), errors=tuple(errors))
+    return SeedPluginRegistry(
+        plugins=tuple(plugins),
+        errors=tuple(errors),
+        disabled=tuple(disabled),
+    )
