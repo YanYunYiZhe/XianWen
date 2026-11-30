@@ -64,13 +64,13 @@
 10. 打中本回回收记 `resolved`。没打中则这些 ID 记 `expired`，修为再减 1，事件簿写实际变化。尚未到期的伏笔不动。结局前用同一规则清掉剩余 `certified` 与 `due`。
 11. 认证失败、叙事失败、内容失败：**不中断回合**（选择和修为仍生效）。
 12. 事件簿记录钳位后的实际效果。修为 0 选择请求 -1 时，状态仍为 0，账本金额为 0。种子选项上的请求效果保持原值。
+13. 世界线只能由 `switch_worldline` 修改。`advance_world` 不能改世界线 ID 或阶段。第 3、6、10 年准备时切到 `base.spirit_tide` / `surge`，并分别锁定 `base.tide.surge`、`base.tide.return`、`base.tide.ebb`。其他年份切回 `base.main` / `opening`。这三年若本回没打到 `base.spirit_mine`，事件簿另写「北矿三年未顾，矿口又塌了一截。」
 
 ## 6. 待解决 / 未做
 
 ### 6.1 仍属 A、建议下一对话只选一件
 
-- **换地点 + 更多事件**：秘境 `base.secret_realm_mist` 已有，玩家过不去；开局只能循环两条村口事件。
-- **世界线切换、第 3/6/10 年重大事件**。
+- 换地点和世界线排期已在 `feat/year-time-slot` 完成，尚未提交、未开 PR。
 - **步骤 8**：存档信封从 `LegacyGameState` 升到完整 `GameState`（pending、生成内容、chronicle、foreshadows）。与 D 协作。
 - **步骤 9**：Web 改调 `start_new_game` / `prepare_turn` / `submit_choice`。与 D 协作；A 守接口。
 - 结算效果仍几乎只有 `cultivation_delta`。声望、标记、死亡、突破未做。

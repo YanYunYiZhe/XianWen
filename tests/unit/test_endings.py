@@ -23,13 +23,33 @@ def _morning_seed():
     raise AssertionError("missing morning training seed")
 
 
+_TIDE_GAIN = {
+    "base.tide.surge": "enter_the_tide",
+    "base.tide.return": "step_into_the_return",
+    "base.tide.ebb": "take_the_last_tide",
+}
+_TIDE_WATCH = {
+    "base.tide.surge": "watch_from_the_bank",
+    "base.tide.return": "watch_the_return",
+    "base.tide.ebb": "watch_the_ebb",
+}
+
+
+def _choice_for(seed_id: str, choice_id: str) -> str:
+    if seed_id not in _TIDE_GAIN:
+        return choice_id
+    if choice_id == "hold_stance":
+        return _TIDE_GAIN[seed_id]
+    return _TIDE_WATCH[seed_id]
+
+
 def _play_once(state, choice_id: str):
     prepared = prepare_turn(state, random.Random(0), seeds=(_morning_seed(),))
     assert prepared.pending is not None
     return submit_choice(
         prepared,
         prepared.pending.seed_id,
-        choice_id,
+        _choice_for(prepared.pending.seed_id, choice_id),
         prepared.pending.prepared_version,
         seeds=(_morning_seed(),),
     ).state
@@ -49,7 +69,7 @@ def test_ten_hold_stance_reaches_initiated_ending() -> None:
     assert state.ending_id == ENDING_INITIATED
     assert state.pending is None
     assert state.player.cultivation == MAX_TURNS
-    assert len(state.chronicle) == MAX_TURNS
+    assert len(state.chronicle) == MAX_TURNS + 3
 
 
 def test_ten_rests_reach_mundane_ending() -> None:
@@ -58,7 +78,7 @@ def test_ten_rests_reach_mundane_ending() -> None:
     assert state.ended is True
     assert state.ending_id == ENDING_MUNDANE
     assert state.player.cultivation == 0
-    assert len(state.chronicle) == MAX_TURNS
+    assert len(state.chronicle) == MAX_TURNS + 3
 
 
 def test_ninth_turn_has_not_ended() -> None:

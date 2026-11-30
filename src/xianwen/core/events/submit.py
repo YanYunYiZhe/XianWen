@@ -7,7 +7,13 @@
 from collections.abc import Sequence
 from dataclasses import replace
 
-from xianwen.core.events.base_content import FORESHADOW_PAYOFF
+from xianwen.core.events.base_content import (
+    FORESHADOW_PAYOFF,
+    IGNORED_MINE_SUMMARY,
+    SPIRIT_MINE_ID,
+    TIDE_BY_YEAR,
+    TIDE_YEARS,
+)
 from xianwen.core.events.endings import (
     GameEndedError,
     resolve_ending,
@@ -27,6 +33,7 @@ from xianwen.core.events.seed_turn import (
     apply_foreshadow_lapse,
     apply_seed_choice,
 )
+from xianwen.core.state.chronicle import ChronicleEntry
 from xianwen.core.state.foreshadow import ForeshadowPolicy, ForeshadowProposal
 from xianwen.core.state.game_state import GameState
 from xianwen.core.state.pending import PendingTurn
@@ -72,7 +79,11 @@ def submit_choice(
     played_year = state.world.core.year
     bound_ids = pending.due_foreshadow_ids
     payoff_seed_id = pending.payoff_seed_id
-    pool = (*collect_seed_pool(state, seeds), FORESHADOW_PAYOFF)
+    pool = (
+        *collect_seed_pool(state, seeds),
+        FORESHADOW_PAYOFF,
+        *TIDE_BY_YEAR.values(),
+    )
     seed = _find_seed(pool, pending.seed_id)
     rendered = _rendered_from_pending(pending)
     result = apply_seed_choice(
@@ -109,12 +120,44 @@ def submit_choice(
             ended=True,
             ending_id=resolve_ending(new_state.player.cultivation),
         )
+    new_state = _record_ignored_spirit_mine(
+        new_state,
+        seed_id=seed.id,
+        turn=played_turn,
+        year=played_year,
+    )
     return SeedTurnResult(
         state=new_state,
         event_id=result.event_id,
         choice_id=result.choice_id,
         result_text=result.result_text,
     )
+
+
+def _record_ignored_spirit_mine(
+    state: GameState,
+    *,
+    seed_id: str,
+    turn: int,
+    year: int,
+) -> GameState:
+    """灵潮年没打到灵矿时，由核心写一条可见变化。玩家打到了就不再写。"""
+    if year not in TIDE_YEARS or seed_id == SPIRIT_MINE_ID:
+        return state
+    entry = ChronicleEntry(
+        id=f"chronicle.{turn}.core.spirit_mine.advance",
+        turn=turn,
+        year=year,
+        event_id="core.spirit_mine.advance",
+        choice_id="core.advance",
+        location_id=state.player.location_id,
+        involved_character_ids=(),
+        summary=IGNORED_MINE_SUMMARY,
+        applied_effects=(),
+        summary_source="fallback",
+        tags=("mine",),
+    )
+    return replace(state, chronicle=(*state.chronicle, entry))
 
 
 def _settle_prepared_foreshadows(

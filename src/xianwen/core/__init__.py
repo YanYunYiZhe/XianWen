@@ -143,6 +143,8 @@ from xianwen.core.state.world_state import (
     apply_state_transition,
     build_state_transition,
     create_initial_world,
+    roll_time_slot,
+    switch_worldline,
 )
 
 __all__ = [
@@ -261,4 +263,6 @@ __all__ = [
     "apply_state_transition",
     "build_state_transition",
     "create_initial_world",
+    "roll_time_slot",
+    "switch_worldline",
 ]

@@ -23,10 +23,17 @@ def test_prepare_turn_locks_a_village_event() -> None:
     assert state.pending.seed_id in {
         "base.morning_training",
         "base.village_well_gossip",
+        "base.north_mountain_path",
+        "base.spirit_mine",
     }
-    assert state.pending.seed_id != "base.secret_realm_mist"
+    assert state.pending.seed_id not in {
+        "base.secret_realm_mist",
+        "base.tide.surge",
+        "base.tide.return",
+        "base.tide.ebb",
+    }
     assert state.pending.scene_text
-    assert len(state.pending.choices) == 3
+    assert 2 <= len(state.pending.choices) <= 4
     assert state.pending.prepared_version == state.world.core.state_version
 
 

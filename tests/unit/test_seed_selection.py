@@ -30,6 +30,7 @@ def _make_seed(
     required_state: StateRequirement | None = None,
     conditions: tuple[Condition, ...] = (),
     weight: int = 1,
+    time_slots: tuple[str, ...] = (),
 ) -> SeedEvent:
     """构造一条用于筛选测试的种子。"""
     return SeedEvent(
@@ -64,6 +65,7 @@ def _make_seed(
         required_state=required_state,
         conditions=conditions,
         weight=weight,
+        time_slots=time_slots,
     )
 
 
@@ -208,6 +210,47 @@ def test_same_rng_seed_returns_same_candidates() -> None:
 
     assert [seed.id for seed in first] == [seed.id for seed in second]
     assert len(first) == 3
+
+
+def test_time_slot_filters_and_zero_weight_is_not_drawn() -> None:
+    state = _make_state()
+    state = replace(
+        state,
+        world=replace(state.world, core=replace(state.world.core, time_slot="morning")),
+    )
+    seeds = (
+        _make_seed("base.morning_training", weight=1),
+        _make_seed("base.night_talk", weight=1, time_slots=("night",)),
+        _make_seed("base.idle", weight=0),
+    )
+
+    chosen = select_candidate_seeds(state, seeds, random.Random(0))
+
+    assert [seed.id for seed in chosen] == ["base.morning_training"]
+
+
+def test_empty_time_slots_match_any_slot() -> None:
+    seed = _make_seed(time_slots=())
+    state = _make_state()
+    state = replace(
+        state,
+        world=replace(state.world, core=replace(state.world.core, time_slot="night")),
+    )
+
+    assert is_seed_eligible(state, seed) is True
+
+
+def test_unknown_time_slot_is_not_eligible() -> None:
+    seed = _make_seed(time_slots=("noon",))
+
+    assert is_seed_eligible(_make_state(), seed) is False
+
+
+def test_only_zero_weight_seeds_raise() -> None:
+    seeds = (_make_seed("base.idle", weight=0),)
+
+    with pytest.raises(NoEligibleSeedError, match="no eligible seed"):
+        select_candidate_seeds(_make_state(), seeds, random.Random(0))
 
 
 def test_no_eligible_seed_raises() -> None:
