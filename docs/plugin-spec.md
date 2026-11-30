@@ -230,5 +230,6 @@ effect = { cultivation_delta = 0 }
 v2 目前的边界：
 
 - 效果仍只有 `cultivation_delta`，其他效果键会被拒绝；新增效果需要先由核心扩展 `StandardEffect`。
+- `time_slots` 目前只声明、不生效：核心筛选器 `is_seed_eligible` 还没读取这个字段，写了也不会限制事件出现的时段；等核心实现时间段筛选后才起作用。
 - `conditions` 尚未开放（核心筛选器对非空条件一律排除）。
 - 插件私有状态、玩家交互和展示数据尚未实现（M2–M4）。

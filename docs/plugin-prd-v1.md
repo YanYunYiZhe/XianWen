@@ -25,7 +25,7 @@
 
 同一份插件目录、同一套 TOML；`api_version` 决定编译目标。`"1"` 已冻结，不再加字段；新能力只加在 `"2"`。
 
-`"2"` 相对 `"1"` 新增的可选事件字段：`category`、`weight`、`tags`、`location_ids`、`time_slots`、`character_ids`、`required_state`。效果暂时仍只有 `cultivation_delta`。
+`"2"` 相对 `"1"` 新增的可选事件字段：`category`、`weight`、`tags`、`location_ids`、`time_slots`、`character_ids`、`required_state`。效果暂时仍只有 `cultivation_delta`。其中 `time_slots` 是**声明字段**：加载器会保存，但核心筛选器（`is_seed_eligible`）尚未读取，所以写了也不会限制事件出现的时段，等 A 实现时间段系统后才生效。
 
 ## 3. 四类 SPI
 
