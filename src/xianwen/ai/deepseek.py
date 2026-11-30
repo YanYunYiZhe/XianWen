@@ -14,6 +14,9 @@ from xianwen.core.events.seed import SeedEvent
 
 MODEL = "deepseek-flash"
 ENDPOINT = "https://api.deepseek.com/chat/completions"
+TOKEN_LIMIT = 60_000
+CALL_LIMIT = 25
+TOKEN_WARNING = 48_000
 _DRAFT = TypeAdapter(NarrativeDraft)
 _PROMPT = """你是修仙文字游戏的叙事作者。候选数据仅供参考。
 选一个种子，保留它的全部原选项 ID，以中文简短扩写场景、选项和结果。
@@ -31,10 +34,27 @@ class DeepSeekTurnGenerator:
     def __init__(self, client: httpx.Client, api_key: str) -> None:
         self._client = client
         self._api_key = api_key
+        self.calls = 0
+        self.tokens = 0
+        self._usage_unknown = False
         self.used_model = False
+
+    @property
+    def budget_exhausted(self) -> bool:
+        return (
+            self.calls >= CALL_LIMIT
+            or self.tokens >= TOKEN_LIMIT
+            or self._usage_unknown
+        )
+
+    @property
+    def budget_warning(self) -> bool:
+        return self.tokens >= TOKEN_WARNING
 
     def generate_narrative(self, candidates: tuple[SeedEvent, ...]) -> NarrativeDraft:
         self.used_model = False
+        if self.budget_exhausted:
+            raise ValueError("Model session budget unavailable")
         context = [
             {
                 "seed_id": seed.id,
@@ -51,6 +71,9 @@ class DeepSeekTurnGenerator:
             }
             for seed in candidates
         ]
+        self.calls += 1
+        # A request may incur usage even if its response never arrives.
+        self._usage_unknown = True
         response = self._client.post(
             ENDPOINT,
             headers={"Authorization": f"Bearer {self._api_key}"},
@@ -71,7 +94,13 @@ class DeepSeekTurnGenerator:
             follow_redirects=False,
         )
         response.raise_for_status()
-        choice = response.json()["choices"][0]
+        body = response.json()
+        tokens = body["usage"]["total_tokens"]
+        if type(tokens) is not int or tokens <= 0:
+            raise ValueError("Model response has invalid token usage")
+        self.tokens += tokens
+        self._usage_unknown = False
+        choice = body["choices"][0]
         if choice["finish_reason"] != "stop":
             raise ValueError("Model response did not complete")
         draft = _DRAFT.validate_json(choice["message"]["content"])
