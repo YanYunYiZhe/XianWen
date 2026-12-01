@@ -29,6 +29,8 @@
 
 ## 3. 四类 SPI
 
+人物交谈是交互、私有状态和结构化展示的首个联调用例。字段级契约和阿岚样例见 [人物插件 SPI 草案](plugin-person-spi.md)。
+
 ### 3.1 内容注册（M1，本 PR）
 
 - 输入：`plugin.toml` + `content/events.toml`。
