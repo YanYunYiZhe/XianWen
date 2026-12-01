@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from random import Random
 
 # 插件状态和生成内容元数据允许使用的 JSON 标量。
 JsonScalar = str | int | bool | None
@@ -10,9 +11,16 @@ JsonScalar = str | int | bool | None
 DEFAULT_WORLDLINE_ID = "base.main"
 DEFAULT_WORLDLINE_STAGE = "opening"
 DEFAULT_CONTENT_VERSION = "1.0"
+TIME_SLOTS = ("morning", "day", "dusk", "night")
 
 _TRANSITION_SOURCES = frozenset({"core", "plugin", "ai"})
 _GENERATED_CONTENT_KINDS = frozenset({"location", "character", "event"})
+
+
+def roll_time_slot(world_seed: int, year: int) -> str:
+    """按世界种子和年份抽取本年度时段。同一年重复计算得到同一结果。"""
+    index = Random(f"{world_seed}:time:{year}").randrange(len(TIME_SLOTS))
+    return TIME_SLOTS[index]
 
 
 def _require_text(value: str, field_name: str) -> None:
@@ -193,6 +201,7 @@ class CoreWorldState:
 
     turn: int = 1
     year: int = 1
+    time_slot: str = "morning"  # 本年度主场景时段：morning、day、dusk、night
     world_seed: int = 0
     worldline_id: str = DEFAULT_WORLDLINE_ID
     worldline_stage: str = DEFAULT_WORLDLINE_STAGE
@@ -205,6 +214,8 @@ class CoreWorldState:
             raise ValueError("turn must be at least 1")
         if self.year < 1:
             raise ValueError("year must be at least 1")
+        if self.time_slot not in TIME_SLOTS:
+            raise ValueError(f"time_slot must be one of {TIME_SLOTS}")
         if self.state_version < 1:
             raise ValueError("state_version must be at least 1")
 
@@ -294,6 +305,7 @@ def create_initial_world(
             worldline_id=worldline_id,
             worldline_stage=worldline_stage,
             content_version=content_version,
+            time_slot=roll_time_slot(world_seed, 1),
         )
     )
 
@@ -317,11 +329,13 @@ def build_state_transition(
     next_version = snapshot.core.state_version + 1
 
     if advance_time:
+        new_year = snapshot.core.year + 1
         new_core = replace(
             snapshot.core,
             turn=snapshot.core.turn + 1,
-            year=snapshot.core.year + 1,
+            year=new_year,
             state_version=next_version,
+            time_slot=roll_time_slot(snapshot.core.world_seed, new_year),
         )
     else:
         new_core = replace(snapshot.core, state_version=next_version)
@@ -391,7 +405,7 @@ def _validate_core_transition(
     """
     检查普通状态迁移是否试图修改核心权威字段。
 
-    世界线切换未来需要单独的世界线迁移函数，不能走普通提交。
+    世界线 ID 和阶段只能由 switch_worldline 修改，不能走普通提交。
     """
     if new_core.state_version != current_core.state_version + 1:
         raise InvalidStateTransitionError("state_version must increase by exactly one")
@@ -406,7 +420,10 @@ def _validate_core_transition(
             "content_version cannot change during a transition"
         )
 
-    if new_core.worldline_id != current_core.worldline_id:
+    if (
+        new_core.worldline_id != current_core.worldline_id
+        or new_core.worldline_stage != current_core.worldline_stage
+    ):
         raise InvalidStateTransitionError(
             "worldline switches require a dedicated transition"
         )
@@ -419,3 +436,68 @@ def _validate_core_transition(
 
     if new_core.year - current_core.year != turn_delta:
         raise InvalidStateTransitionError("year must advance in lockstep with turn")
+
+    if turn_delta == 0 and new_core.time_slot != current_core.time_slot:
+        raise InvalidStateTransitionError(
+            "time_slot cannot change without advancing the year"
+        )
+    if turn_delta == 1 and new_core.time_slot != roll_time_slot(
+        new_core.world_seed,
+        new_core.year,
+    ):
+        raise InvalidStateTransitionError("time_slot must be rolled for the new year")
+
+
+def switch_worldline(
+    snapshot: WorldSnapshot,
+    *,
+    worldline_id: str,
+    worldline_stage: str,
+    expected_version: int | None = None,
+) -> WorldSnapshot:
+    """只改世界线 ID 和阶段，状态版本加 1。不改年份、回合和时段。"""
+    _require_text(worldline_id, "worldline_id")
+    _require_text(worldline_stage, "worldline_stage")
+    current = snapshot.core
+    seen = current.state_version if expected_version is None else expected_version
+    if seen != current.state_version:
+        raise StateVersionConflictError(
+            f"Expected version {seen}, current version is {current.state_version}"
+        )
+    if (
+        current.worldline_id == worldline_id
+        and current.worldline_stage == worldline_stage
+    ):
+        return snapshot
+
+    new_core = replace(
+        current,
+        worldline_id=worldline_id,
+        worldline_stage=worldline_stage,
+        state_version=current.state_version + 1,
+    )
+    _validate_worldline_switch(current, new_core)
+    return WorldSnapshot(core=new_core, dynamic=snapshot.dynamic)
+
+
+def _validate_worldline_switch(
+    current_core: CoreWorldState,
+    new_core: CoreWorldState,
+) -> None:
+    """专用切换只允许世界线字段和版本变化。"""
+    if new_core.state_version != current_core.state_version + 1:
+        raise InvalidStateTransitionError("state_version must increase by exactly one")
+    if new_core.world_seed != current_core.world_seed:
+        raise InvalidStateTransitionError(
+            "world_seed cannot change during a transition"
+        )
+    if new_core.content_version != current_core.content_version:
+        raise InvalidStateTransitionError(
+            "content_version cannot change during a transition"
+        )
+    if new_core.turn != current_core.turn or new_core.year != current_core.year:
+        raise InvalidStateTransitionError(
+            "worldline switch cannot advance turn or year"
+        )
+    if new_core.time_slot != current_core.time_slot:
+        raise InvalidStateTransitionError("worldline switch cannot change time_slot")

@@ -12,10 +12,12 @@ def build_fallback_summary(
     location_name: str,
     choice_label: str,
     effects: tuple[StandardEffect, ...],
+    state: GameState,
 ) -> str:
     """用已结算事实生成一到两句后备摘要。"""
     return (
-        f"第{year}年，在{location_name}选择{choice_label}，{_effect_clause(effects)}。"
+        f"第{year}年，在{location_name}选择{choice_label}，"
+        f"{_effect_clause(effects, state)}。"
     )
 
 
@@ -29,14 +31,17 @@ def location_display_name(state: GameState, location_id: str | None) -> str:
     return UNKNOWN_LOCATION
 
 
-def _effect_clause(effects: tuple[StandardEffect, ...]) -> str:
+def _effect_clause(
+    effects: tuple[StandardEffect, ...],
+    state: GameState,
+) -> str:
     parts: list[str] = []
     for effect in effects:
-        if effect.effect_type != "cultivation_delta" or effect.amount is None:
-            continue
-        amount = effect.amount
-        signed = f"+{amount}" if amount >= 0 else str(amount)
-        parts.append(f"修为 {signed}")
+        if effect.effect_type == "cultivation_delta" and effect.amount is not None:
+            signed = f"+{effect.amount}" if effect.amount >= 0 else str(effect.amount)
+            parts.append(f"修为 {signed}")
+        elif effect.effect_type == "move" and effect.target_id:
+            parts.append(f"前往{location_display_name(state, effect.target_id)}")
     if not parts:
         return "未改修为"
     return "，".join(parts)

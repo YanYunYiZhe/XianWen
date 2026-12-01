@@ -66,6 +66,7 @@ def apply_seed_choice(
     new_player, applied_effects = _apply_player_effects(
         state.player,
         seed_choice.effects,
+        known_location_ids=_known_location_ids(state),
     )
 
     new_world = advance_world(
@@ -88,6 +89,7 @@ def apply_seed_choice(
             location_name=location_display_name(state, new_player.location_id),
             choice_label=seed_choice.fallback_label,
             effects=applied_effects,
+            state=state,
         ),
         applied_effects=applied_effects,
         summary_source="fallback",
@@ -161,45 +163,123 @@ def _resolve_rendered_choice(
     raise InvalidSeedTurnError(f"unknown choice id {choice_id!r} for rendered event")
 
 
+def _known_location_ids(state: GameState) -> frozenset[str]:
+    """本局已经登记、可以移动前往的地点。"""
+    return frozenset(location.id for location in state.world.dynamic.locations)
+
+
 def _apply_player_effects(
     player: PlayerState,
     effects: tuple[StandardEffect, ...],
+    *,
+    known_location_ids: frozenset[str],
 ) -> tuple[PlayerState, tuple[StandardEffect, ...]]:
-    """应用修为效果，并返回钳位后的实际效果。
+    """应用修为和移动，并返回实际效果。
 
-    第一版只支持 cultivation_delta，未知效果必须失败关闭。
-    种子选项仍保存请求效果。这里先按请求加总，再把修为钳到不少于 0。
-    返回的效果金额之和等于修为前后差值；钳位差额记在最后一条上。
+    未知效果或未登记地点整次拒绝，不返回半个状态。
+    修为仍先按请求加总再钳到不少于 0。移动只在地点真正变化时入账。
     """
-    cultivation = player.cultivation
-    validated: list[StandardEffect] = []
+    _validate_player_effects(effects, known_location_ids)
+    cultivation_effects = tuple(
+        effect for effect in effects if effect.effect_type == "cultivation_delta"
+    )
+    cultivation_player, cultivation_applied = _apply_cultivation(
+        player,
+        cultivation_effects,
+    )
+    location_id, move_applied = _apply_moves(player.location_id, effects)
+    applied = _merge_applied_effects(effects, cultivation_applied, move_applied)
+    return (
+        replace(
+            cultivation_player,
+            location_id=location_id,
+        ),
+        applied,
+    )
 
+
+def _validate_player_effects(
+    effects: tuple[StandardEffect, ...],
+    known_location_ids: frozenset[str],
+) -> None:
+    """先检查全部效果。任一不合法则整次结算失败。"""
     for effect in effects:
-        if effect.effect_type != "cultivation_delta":
-            raise UnsupportedStandardEffectError(
-                f"unsupported standard effect: {effect.effect_type!r}"
-            )
+        if effect.effect_type == "cultivation_delta":
+            if effect.target_id not in {None, "player"}:
+                raise InvalidSeedTurnError(
+                    "cultivation_delta target must be player or None"
+                )
+            if effect.amount is None:
+                raise InvalidSeedTurnError(
+                    "cultivation_delta requires an integer amount"
+                )
+            continue
+        if effect.effect_type == "move":
+            if effect.target_id not in known_location_ids:
+                raise InvalidSeedTurnError(
+                    f"move target is not a registered location: {effect.target_id!r}"
+                )
+            continue
+        raise UnsupportedStandardEffectError(
+            f"unsupported standard effect: {effect.effect_type!r}"
+        )
 
-        if effect.target_id not in {None, "player"}:
-            raise InvalidSeedTurnError(
-                "cultivation_delta target must be player or None"
-            )
 
-        if effect.amount is None:
-            raise InvalidSeedTurnError("cultivation_delta requires an integer amount")
-
-        validated.append(effect)
-        cultivation += effect.amount
-
+def _apply_cultivation(
+    player: PlayerState,
+    effects: tuple[StandardEffect, ...],
+) -> tuple[PlayerState, tuple[StandardEffect, ...]]:
+    """按请求加总修为，再把低于 0 的结果钳到 0。"""
+    cultivation = player.cultivation
+    for effect in effects:
+        cultivation += effect.amount or 0
     if cultivation < 0:
         cultivation = 0
-
     new_player = replace(player, cultivation=cultivation)
     applied = _effects_matching_cultivation_delta(
-        validated,
+        list(effects),
         actual_delta=new_player.cultivation - player.cultivation,
     )
     return new_player, applied
+
+
+def _apply_moves(
+    location_id: str | None,
+    effects: tuple[StandardEffect, ...],
+) -> tuple[str | None, tuple[StandardEffect, ...]]:
+    """依次移动。已经站在目标地点上的移动不记入实际效果。"""
+    applied: list[StandardEffect] = []
+    for effect in effects:
+        if effect.effect_type != "move":
+            continue
+        if effect.target_id == location_id:
+            continue
+        location_id = effect.target_id
+        applied.append(effect)
+    return location_id, tuple(applied)
+
+
+def _merge_applied_effects(
+    requested: tuple[StandardEffect, ...],
+    cultivation_applied: tuple[StandardEffect, ...],
+    move_applied: tuple[StandardEffect, ...],
+) -> tuple[StandardEffect, ...]:
+    """按原选项顺序拼回实际修为和实际移动。"""
+    cultivation_cursor = 0
+    move_cursor = 0
+    applied: list[StandardEffect] = []
+    for effect in requested:
+        if effect.effect_type == "cultivation_delta":
+            applied.append(cultivation_applied[cultivation_cursor])
+            cultivation_cursor += 1
+        elif effect.effect_type == "move":
+            if (
+                move_cursor < len(move_applied)
+                and move_applied[move_cursor].target_id == effect.target_id
+            ):
+                applied.append(move_applied[move_cursor])
+                move_cursor += 1
+    return tuple(applied)
 
 
 def _effects_matching_cultivation_delta(
@@ -231,6 +311,7 @@ def apply_foreshadow_lapse(
     new_player, applied_effects = _apply_player_effects(
         state.player,
         (StandardEffect(effect_type="cultivation_delta", amount=-1),),
+        known_location_ids=_known_location_ids(state),
     )
     entry = ChronicleEntry(
         id=f"chronicle.{turn}.core.foreshadow.lapse",
@@ -245,6 +326,7 @@ def apply_foreshadow_lapse(
             location_name=location_display_name(state, new_player.location_id),
             choice_label="应验之期已过",
             effects=applied_effects,
+            state=state,
         ),
         applied_effects=applied_effects,
         summary_source="fallback",
