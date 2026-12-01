@@ -4,11 +4,23 @@
 一并视为 SeedEvent。旧网页仍使用 legacy/base_content.py。
 """
 
-from xianwen.core.events.seed import NarrativeBrief, SeedChoice, SeedEvent
+from xianwen.core.events.seed import (
+    NarrativeBrief,
+    SeedChoice,
+    SeedEvent,
+    StateRequirement,
+)
 from xianwen.core.state.world_state import LocationRecord, StandardEffect
 
 VILLAGE_ID = "base.village"
 SECRET_REALM_ID = "base.secret_realm"
+TIDE_WORLDLINE_ID = "base.spirit_tide"
+TIDE_STAGE = "surge"
+TIDE_EVENT_ID = "base.tide.surge"
+TIDE_RETURN_ID = "base.tide.return"
+TIDE_EBB_ID = "base.tide.ebb"
+SPIRIT_MINE_ID = "base.spirit_mine"
+IGNORED_MINE_SUMMARY = "北矿三年未顾，矿口又塌了一截。"
 
 
 def _cultivation_delta(amount: int) -> tuple[StandardEffect, ...]:
@@ -19,6 +31,11 @@ def _cultivation_delta(amount: int) -> tuple[StandardEffect, ...]:
             amount=amount,
         ),
     )
+
+
+def _move(location_id: str) -> tuple[StandardEffect, ...]:
+    """构造移动到已登记地点的效果。"""
+    return (StandardEffect(effect_type="move", target_id=location_id),)
 
 
 VILLAGE = LocationRecord(
@@ -189,6 +206,59 @@ VILLAGE_WELL_GOSSIP = SeedEvent(
     location_ids=(VILLAGE_ID,),
 )
 
+NORTH_MOUNTAIN_PATH = SeedEvent(
+    id="base.north_mountain_path",
+    category="exploration",
+    fallback_scene_text=(
+        "村口往北的小径被草叶压得发亮，尽头没入山腹的阴影。"
+        "井台那边的人说过北面起雾，小径本身还干着，只是越走越静。"
+    ),
+    ai_prompt=(
+        "描写玩家站在青石村口北面小径起点的场景，写出路与山影，"
+        "不写已经进入涧中。选项 id 与 effects 由数据层给定，不得修改。"
+    ),
+    narrative_brief=NarrativeBrief(
+        premise="玩家人在村口，可以沿北面小径前往落霞古涧，也可以留下。",
+        tone="克制、具体，不写奇遇。",
+        required_beats=(
+            "写出北面小径的具体路况",
+            "点到山涧在更北处，但不写涧中所见",
+            "落到出发或留下两个选择",
+        ),
+        allowed_improvisation=("可以补充草叶、石子、远处水声",),
+        forbidden_content=(
+            "不能新增选项",
+            "不能修改效果",
+            "不能在本事件里描写已经站在涧中",
+            "不能出现死亡或突破",
+        ),
+    ),
+    choices=(
+        SeedChoice(
+            id="go_north",
+            fallback_label="顺着小径往北走",
+            result_hint="离开村口，走进落霞古涧",
+            fallback_result_text=(
+                "你沿小径走了约莫一炷香，草叶上的露水打湿裤脚。"
+                "水声近了，红雾贴着涧口漫出来。回头已经看不见井台。"
+            ),
+            effects=_move(SECRET_REALM_ID),
+        ),
+        SeedChoice(
+            id="stay_at_village",
+            fallback_label="先留在村口",
+            result_hint="这一年还没进山",
+            fallback_result_text=(
+                "你在小径口站了一会儿，又退回石坪。北面的水声还在，人仍在村里。"
+            ),
+        ),
+    ),
+    worldline_id="base.main",
+    stage="opening",
+    weight=1,
+    location_ids=(VILLAGE_ID,),
+)
+
 SECRET_REALM_MIST = SeedEvent(
     id="base.secret_realm_mist",
     category="exploration",
@@ -255,8 +325,9 @@ SECRET_REALM_MIST = SeedEvent(
             fallback_result_text=(
                 "你退回涧口时天已擦黑，鞋底沾满湿泥，裤脚一路滴水。"
                 "这一趟什么也没摸着，只把来路记了个大概。"
-                "回村还得摸黑走半个时辰的山道，今夜怕是练不成什么了。"
+                "摸黑走完山道，井台的灯又出现在坡下。"
             ),
+            effects=_move(VILLAGE_ID),
         ),
     ),
     worldline_id="base.main",
@@ -265,6 +336,291 @@ SECRET_REALM_MIST = SeedEvent(
     location_ids=(SECRET_REALM_ID,),
     tags=("mist",),
 )
+
+SPIRIT_MINE = SeedEvent(
+    id=SPIRIT_MINE_ID,
+    category="daily",
+    fallback_scene_text=(
+        "村北废矿的木架歪着，矿口比去年又矮了一截。"
+        "挑水的人绕着走，没人把扁担伸进去。"
+        "你站在碎石堆外，能听见里面有细石往下掉。"
+    ),
+    ai_prompt=(
+        "描写青石村北废矿矿口的场景，只写塌口、木架和碎石，"
+        "不解释矿里有什么，也不让玩家进入落霞古涧。"
+        "选项 id 与 effects 由数据层给定，不得修改选项 id，"
+        "不得修改 effects，不得新增或删减选项。"
+    ),
+    narrative_brief=NarrativeBrief(
+        premise="北矿没人照管，矿口又塌了一点。玩家可以下去看，也可以离开。",
+        tone="平实、带一点危险，不写奇遇。",
+        required_beats=(
+            "写出矿口比先前更矮的具体样子",
+            "写出没人靠近的原因是塌石，不是灵潮",
+            "落到下去看或离开两个选择",
+        ),
+        allowed_improvisation=("可以补充木架、碎石、煤灰和远处井台的细节",),
+        forbidden_content=(
+            "不能新增选项",
+            "不能修改效果",
+            "不能出现洞府、宝物或高人",
+            "不能出现死亡或突破",
+            "不能把玩家送进落霞古涧",
+        ),
+    ),
+    choices=(
+        SeedChoice(
+            id="look_into_the_pit",
+            fallback_label="扶着木架，下到矿口看一眼",
+            result_hint="看清塌口，人也被碎石磕了一下",
+            fallback_result_text=(
+                "你扶着歪木架下了两步，一块碎石砸在肩上。"
+                "矿口里只有黑和细碎的落石声，没有路再往前。"
+                "你退出来时袖口挂着煤灰，那口气也散了半分。"
+            ),
+            effects=_cultivation_delta(-1),
+        ),
+        SeedChoice(
+            id="leave_the_pit",
+            fallback_label="在碎石外站一会儿就走",
+            result_hint="记下矿口又矮了，人没有下去",
+            fallback_result_text=(
+                "你在碎石外站到肩上的灰落尽，没有把脚伸进矿口。"
+                "回去的路上井台还在，北矿的塌声被风盖过去了。"
+            ),
+        ),
+    ),
+    worldline_id="base.main",
+    stage="opening",
+    weight=1,
+    location_ids=(VILLAGE_ID,),
+    tags=("mine",),
+)
+
+TIDE_SURGE = SeedEvent(
+    id=TIDE_EVENT_ID,
+    category="main",
+    fallback_scene_text=(
+        "这一年的灵潮停在你身边。天色没到黄昏，"
+        "潮光先漫过脚边，再在北面收成一条发亮的缝。"
+        "你不必站在村口，也能看见潮头挡在山径方向。"
+    ),
+    ai_prompt=(
+        "描写第 3 年灵潮出现在玩家当前所在之处。不要写成玩家一定站在青石村口。"
+        "潮是可见的水光，不是天劫。"
+        "选项 id 与 effects 由数据层给定，不得修改选项 id，"
+        "不得修改 effects，不得新增或删减选项；"
+        "不得写死亡、突破，也不得新开一条世界线。"
+    ),
+    narrative_brief=NarrativeBrief(
+        premise=(
+            "第 3 年灵潮第一次出现在玩家所在之处。玩家可以入潮、旁观，或避开并回村。"
+        ),
+        tone="亮、冷、压得很低，不写成灭世。",
+        required_beats=(
+            "写出潮光停在玩家身边、北面留一条亮缝，不要写成玩家已经站在村口",
+            "点明这是这一年躲不开的灵潮",
+            "落到入潮、旁观或避开三个选择",
+        ),
+        allowed_improvisation=("可以补充潮光、湿石、井台和远处水声",),
+        forbidden_content=(
+            "不能新增选项",
+            "不能修改效果",
+            "不能出现死亡或突破",
+            "不能创建新的世界线",
+            "不能写出北矿三年未顾这句核心记录",
+        ),
+    ),
+    choices=(
+        SeedChoice(
+            id="enter_the_tide",
+            fallback_label="走进潮里，把这一年的潮光纳入吐纳",
+            result_hint="入潮一小步，气息被潮托住",
+            fallback_result_text=(
+                "你走进没过脚踝的潮光里，站完一炷香。"
+                "潮退时裤脚是干的，胸口那口气却比进来时沉。"
+                "这一年的灵潮过去了，你只拿走了能稳住的那一点。"
+            ),
+            effects=_cultivation_delta(1),
+        ),
+        SeedChoice(
+            id="watch_from_the_bank",
+            fallback_label="站在潮边上，看潮过去",
+            result_hint="看完整场灵潮，人没有入潮",
+            fallback_result_text=(
+                "你站在潮边上，看潮光退回北面。"
+                "潮尽时石缝里只剩一层湿痕。这一年你没有入潮，也没有受伤。"
+            ),
+        ),
+        SeedChoice(
+            id="avoid_and_return",
+            fallback_label="避开潮头，退回青石村口",
+            result_hint="不入潮，人回到村里",
+            fallback_result_text=(
+                "你沿潮光的边退开，直到井台的石栏重新踩在脚下。"
+                "这一年的灵潮在北面走完，你人还在村里。"
+            ),
+            effects=_move(VILLAGE_ID),
+        ),
+    ),
+    worldline_id=TIDE_WORLDLINE_ID,
+    stage=TIDE_STAGE,
+    weight=1,
+    required_state=StateRequirement(min_year=3, max_year=3),
+    tags=("tide",),
+)
+
+TIDE_RETURN = SeedEvent(
+    id=TIDE_RETURN_ID,
+    category="main",
+    fallback_scene_text=(
+        "隔了三年，灵潮从落霞古涧的方向又压下来。"
+        "这次潮头比第一次高，涧口的红雾被潮光托到山径半腰。"
+        "你身边的地面还是干的，北面那条缝却亮得站不住人。"
+    ),
+    ai_prompt=(
+        "描写第 6 年灵潮从落霞古涧再至。不要预设玩家站在青石村口。"
+        "潮比第 3 年更高，但不是天劫。"
+        "选项 id 与 effects 由数据层给定，不得修改选项 id，"
+        "不得修改 effects，不得新增或删减选项；"
+        "不得写死亡、突破，也不得新开一条世界线。"
+    ),
+    narrative_brief=NarrativeBrief(
+        premise=(
+            "第 6 年灵潮从落霞古涧再至，比第一次更高。玩家可以再入、旁观，或退回村口。"
+        ),
+        tone="亮、冷，比第一次更近，仍不写成灭世。",
+        required_beats=(
+            "写出潮头从涧口压到山径的具体样子",
+            "点明这是隔了三年再来的一次，比第一次更高",
+            "落到再入、旁观或退回三个选择",
+        ),
+        allowed_improvisation=("可以补充红雾被托起、脚下仍干燥的对比",),
+        forbidden_content=(
+            "不能新增选项",
+            "不能修改效果",
+            "不能出现死亡或突破",
+            "不能创建新的世界线",
+            "不能写成和第 3 年完全相同的村口薄潮",
+        ),
+    ),
+    choices=(
+        SeedChoice(
+            id="step_into_the_return",
+            fallback_label="迎上再至的潮头，只站到脚踝",
+            result_hint="第二次入潮，气息被托得更高",
+            fallback_result_text=(
+                "你迎着从涧口压下来的潮走了几步，潮光没过脚踝就停住。"
+                "这次比三年前沉，退开时胸口那口气却更稳。"
+                "再至的灵潮过去了，山径上的亮缝也随之合上。"
+            ),
+            effects=_cultivation_delta(1),
+        ),
+        SeedChoice(
+            id="watch_the_return",
+            fallback_label="停在山径口，看潮从涧口退回去",
+            result_hint="看完第二次灵潮，人没有再入",
+            fallback_result_text=(
+                "你停在山径口，看潮光把红雾托高，又慢慢送回涧里。"
+                "潮尽时北面只剩一层湿亮。这一次你没有再入潮。"
+            ),
+        ),
+        SeedChoice(
+            id="leave_the_return",
+            fallback_label="不迎这次潮，退回青石村口",
+            result_hint="第二次灵潮过去，人回到村里",
+            fallback_result_text=(
+                "你没有迎上去。潮光在身后退回涧口时，你已经踩上井台的石栏。"
+                "这一年的灵潮再至，又再退，人仍在村里。"
+            ),
+            effects=_move(VILLAGE_ID),
+        ),
+    ),
+    worldline_id=TIDE_WORLDLINE_ID,
+    stage=TIDE_STAGE,
+    weight=1,
+    required_state=StateRequirement(min_year=6, max_year=6),
+    tags=("tide",),
+)
+
+TIDE_EBB = SeedEvent(
+    id=TIDE_EBB_ID,
+    category="main",
+    fallback_scene_text=(
+        "第十年的灵潮比前两次都薄。"
+        "潮光从你脚边退向北面，留下一道将干未干的水痕。"
+        "这次潮要是退尽，十年里就没有下一次了。"
+    ),
+    ai_prompt=(
+        "描写第 10 年灵潮退尽。不要预设玩家站在青石村口或井台边。"
+        "潮比第 3、6 年更薄，是收束不是灾劫。"
+        "选项 id 与 effects 由数据层给定，不得修改选项 id，"
+        "不得修改 effects，不得新增或删减选项；"
+        "不得写死亡、突破，也不得新开一条世界线。"
+    ),
+    narrative_brief=NarrativeBrief(
+        premise=(
+            "第 10 年灵潮退尽。玩家可以收下最后一口潮息、看着它退完，或在退尽前回村。"
+        ),
+        tone="薄、静、有收束感，不写成失败或飞升。",
+        required_beats=(
+            "写出潮光变薄、水痕将干的具体样子",
+            "点明这是十年里的最后一次灵潮",
+            "落到收下、旁观或回村三个选择",
+        ),
+        allowed_improvisation=("可以补充北面亮缝一点点合上的细节",),
+        forbidden_content=(
+            "不能新增选项",
+            "不能修改效果",
+            "不能出现死亡、突破或飞升",
+            "不能创建新的世界线",
+            "不能写成潮还要再来一次",
+        ),
+    ),
+    choices=(
+        SeedChoice(
+            id="take_the_last_tide",
+            fallback_label="在潮退尽前，收下最后一口潮息",
+            result_hint="最后一次入潮，只取能稳住的那口气",
+            fallback_result_text=(
+                "你在将干的水痕边站定，把最后一口潮息纳入吐纳。"
+                "潮光退过脚边时，那口气沉在胸口，没有再散。"
+                "十年里的灵潮到这里退尽。"
+            ),
+            effects=_cultivation_delta(1),
+        ),
+        SeedChoice(
+            id="watch_the_ebb",
+            fallback_label="站在潮边上，看潮退完",
+            result_hint="看完最后一次退潮，人没有再取",
+            fallback_result_text=(
+                "你站在潮边上，看潮光一寸寸退回北面。水痕干透后，这一次你没有再取。"
+            ),
+        ),
+        SeedChoice(
+            id="return_before_ebb",
+            fallback_label="不等潮退尽，先回青石村口",
+            result_hint="最后一次灵潮自行退完，人已在村里",
+            fallback_result_text=(
+                "你在潮还没退尽时走回井台。身后的亮缝自己合上，没有追过来。"
+                "这一年的灵潮退完了，你人在村里。"
+            ),
+            effects=_move(VILLAGE_ID),
+        ),
+    ),
+    worldline_id=TIDE_WORLDLINE_ID,
+    stage=TIDE_STAGE,
+    weight=1,
+    required_state=StateRequirement(min_year=10, max_year=10),
+    tags=("tide",),
+)
+
+TIDE_BY_YEAR: dict[int, SeedEvent] = {
+    3: TIDE_SURGE,
+    6: TIDE_RETURN,
+    10: TIDE_EBB,
+}
+TIDE_YEARS = frozenset(TIDE_BY_YEAR)
 
 FORESHADOW_PAYOFF_ID = "base.foreshadow.mist_returns"
 
@@ -324,5 +680,10 @@ FORESHADOW_PAYOFF = SeedEvent(
 BASE_SEEDS: tuple[SeedEvent, ...] = (
     MORNING_TRAINING,
     VILLAGE_WELL_GOSSIP,
+    NORTH_MOUNTAIN_PATH,
+    SPIRIT_MINE,
     SECRET_REALM_MIST,
+    TIDE_SURGE,
+    TIDE_RETURN,
+    TIDE_EBB,
 )
