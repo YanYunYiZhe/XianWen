@@ -187,3 +187,45 @@ def test_ten_turns_reach_ending(client: TestClient) -> None:
 
     assert "结局" in page
     assert "重新体验" in page
+
+
+def _save_payload(client: TestClient) -> dict:
+    page = client.post("/game/start").text
+    return json.loads(_hidden(page, "save"))
+
+
+def test_save_rejects_wrong_field_type(client: TestClient) -> None:
+    payload = _save_payload(client)
+    payload["schema_version"] = "2"
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400
+    assert "存档" in response.text
+
+
+def test_save_rejects_nested_credential(client: TestClient) -> None:
+    payload = _save_payload(client)
+    payload["plugin_state"] = {"demo": {"nested": {"Api-Key": "sk-test"}}}
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400
+
+
+def test_save_rejects_credential_in_usage(client: TestClient) -> None:
+    payload = _save_payload(client)
+    payload["usage"] = {"api_key": 1}
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400
+
+
+def test_save_rejects_broken_node_structure(client: TestClient) -> None:
+    payload = _save_payload(client)
+    core = payload["game"]["fields"]["world"]["fields"]["core"]
+    core["fields"]["state_version"] = "0"
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400
+
+
+def test_save_rejects_missing_player_node(client: TestClient) -> None:
+    payload = _save_payload(client)
+    payload["game"]["fields"]["player"] = None
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400

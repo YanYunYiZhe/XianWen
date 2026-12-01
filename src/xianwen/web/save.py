@@ -41,6 +41,20 @@ from xianwen.core.state.world_state import (
 )
 
 SAVE_SCHEMA_VERSION = 2
+MAX_SAVE_DEPTH = 64
+
+# 任意层级出现这些片段都视为凭据，禁止进入存档。
+_CREDENTIAL_FRAGMENTS = (
+    "api_key",
+    "apikey",
+    "api-key",
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "authorization",
+    "credential",
+)
 
 # 只允许还原这些不可变数据结构，防止存档构造任意对象。
 _ALLOWED_TYPES: tuple[type, ...] = (
@@ -80,7 +94,7 @@ class SaveFormatError(ValueError):
 class SaveDocument(BaseModel):
     """存档信封：完整游戏状态、插件状态与用量。"""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
     schema_version: int
     game: dict[str, Any]
@@ -130,6 +144,67 @@ def _decode(value: object) -> object:
     raise SaveFormatError(f"无法解析的存档值：{type(value).__name__}")
 
 
+def _reject_credentials(value: object, depth: int = 0) -> None:
+    """递归拒绝任意层级的凭据字段，并限制嵌套深度。"""
+    if depth > MAX_SAVE_DEPTH:
+        raise SaveFormatError("存档嵌套层级过深")
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise SaveFormatError("存档的键必须是字符串")
+            normalized = key.lower().replace("-", "_")
+            if any(fragment in normalized for fragment in _CREDENTIAL_FRAGMENTS):
+                raise SaveFormatError(f"存档不得包含凭据字段：{key}")
+            _reject_credentials(item, depth + 1)
+        return
+    if isinstance(value, list):
+        for item in value:
+            _reject_credentials(item, depth + 1)
+
+
+def _validate_structure(state: GameState) -> None:
+    """校验还原后的节点结构与关键字段类型。"""
+    if not isinstance(state.player, PlayerState):
+        raise SaveFormatError("player 节点缺失或类型错误")
+    if not isinstance(state.world, WorldSnapshot):
+        raise SaveFormatError("world 节点缺失或类型错误")
+    core = state.world.core
+    if not isinstance(core, CoreWorldState):
+        raise SaveFormatError("world.core 节点缺失或类型错误")
+    if not isinstance(core.state_version, int) or core.state_version < 0:
+        raise SaveFormatError("world.core.state_version 必须是非负整数")
+    if not isinstance(core.year, int) or core.year < 1:
+        raise SaveFormatError("world.core.year 必须是正整数")
+    if not isinstance(state.world.dynamic, DynamicWorldState):
+        raise SaveFormatError("world.dynamic 节点缺失或类型错误")
+    if not isinstance(state.chronicle, tuple):
+        raise SaveFormatError("chronicle 必须是事件序列")
+    if not all(isinstance(entry, ChronicleEntry) for entry in state.chronicle):
+        raise SaveFormatError("chronicle 含非法事件条目")
+    if not isinstance(state.foreshadows, ForeshadowBook):
+        raise SaveFormatError("foreshadows 节点缺失或类型错误")
+    if not isinstance(state.ended, bool):
+        raise SaveFormatError("ended 必须是布尔值")
+    if state.ending_id is not None and not isinstance(state.ending_id, str):
+        raise SaveFormatError("ending_id 必须是字符串或空值")
+
+    pending = state.pending
+    if pending is None:
+        return
+    if not isinstance(pending, PendingTurn):
+        raise SaveFormatError("pending 节点类型错误")
+    if not isinstance(pending.seed_id, str) or not pending.seed_id:
+        raise SaveFormatError("pending.seed_id 必须是非空字符串")
+    if not isinstance(pending.scene_text, str):
+        raise SaveFormatError("pending.scene_text 必须是字符串")
+    if not isinstance(pending.prepared_version, int):
+        raise SaveFormatError("pending.prepared_version 必须是整数")
+    if not isinstance(pending.choices, tuple) or not pending.choices:
+        raise SaveFormatError("pending.choices 必须是非空序列")
+    if not all(isinstance(choice, PendingChoice) for choice in pending.choices):
+        raise SaveFormatError("pending 含非法选项")
+
+
 def _plugin_state_projection(state: GameState) -> dict[str, dict[str, Any]]:
     """把插件私有状态投影成按插件 ID 分组的只读视图。"""
     projection: dict[str, dict[str, Any]] = {}
@@ -143,11 +218,13 @@ def build_save(state: GameState) -> SaveDocument:
     encoded = _encode(state)
     if not isinstance(encoded, dict):
         raise SaveFormatError("根状态必须是对象")
-    return SaveDocument(
+    document = SaveDocument(
         schema_version=SAVE_SCHEMA_VERSION,
         game=encoded,
         plugin_state=_plugin_state_projection(state),
     )
+    _reject_credentials(document.model_dump())
+    return document
 
 
 def restore_state(save: SaveDocument) -> GameState:
@@ -169,17 +246,28 @@ def dump_save(state: GameState) -> str:
 
 
 def load_save(text: str) -> GameState:
-    """从 JSON 字符串恢复状态；非法存档抛出 SaveFormatError。"""
+    """从 JSON 字符串恢复状态；任何非法存档都抛出 SaveFormatError。"""
     try:
         payload: object = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise SaveFormatError("存档不是合法 JSON") from exc
     if not isinstance(payload, dict):
         raise SaveFormatError("存档必须是 JSON 对象")
+
+    _reject_credentials(payload)
+
     try:
         save = SaveDocument.model_validate(payload)
-    except ValidationError as exc:
-        raise SaveFormatError("存档字段不合法") from exc
+    except (ValidationError, TypeError, ValueError) as exc:
+        raise SaveFormatError("存档字段类型不合法") from exc
     if save.schema_version != SAVE_SCHEMA_VERSION:
         raise SaveFormatError(f"不支持的存档版本：{save.schema_version}")
-    return restore_state(save)
+
+    try:
+        state = restore_state(save)
+        _validate_structure(state)
+    except SaveFormatError:
+        raise
+    except (TypeError, ValueError, KeyError, RecursionError) as exc:
+        raise SaveFormatError("存档节点结构不合法") from exc
+    return state
