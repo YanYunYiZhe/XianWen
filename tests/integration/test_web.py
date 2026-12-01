@@ -13,7 +13,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from xianwen.core import make_turn_rng, prepare_turn, start_new_game
+from xianwen.core import (
+    make_turn_rng,
+    prepare_turn,
+    start_new_game,
+    submit_choice,
+)
 from xianwen.web.save import SaveFormatError, dump_save, load_save
 
 _HIDDEN_FIELD = r'name="{name}"\s+value="([^"]+)"'
@@ -229,3 +234,67 @@ def test_save_rejects_missing_player_node(client: TestClient) -> None:
     payload["game"]["fields"]["player"] = None
     response = client.post("/game/next", data={"save": json.dumps(payload)})
     assert response.status_code == 400
+
+
+def test_static_save_script_is_served(client: TestClient) -> None:
+    response = client.get("/static/app.js")
+    assert response.status_code == 200
+    assert "xianwen.save" in response.text
+
+
+def test_index_exposes_resume_entry(client: TestClient) -> None:
+    response = client.get("/")
+    assert response.status_code == 200
+    assert 'action="/game/resume"' in response.text
+    assert 'id="resume-button"' in response.text
+    assert "/static/app.js" in response.text
+
+
+def test_turn_pages_persist_save(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    assert 'id="save-data"' in page
+    assert "/static/app.js" in page
+
+    result = _choose(client, page).text
+    assert 'id="save-data"' in result
+
+
+def test_resume_restores_locked_turn(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    event_id = _hidden(page, "event_id")
+
+    resumed = client.post("/game/resume", data={"save": _hidden(page, "save")})
+    assert resumed.status_code == 200
+    assert _hidden(resumed.text, "event_id") == event_id
+
+
+def test_resume_after_result_prepares_next_turn(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    result = _choose(client, page).text
+    assert "本年结算" in result
+
+    resumed = client.post("/game/resume", data={"save": _hidden(result, "save")})
+    assert resumed.status_code == 200
+    assert "第 2 年" in resumed.text
+    assert "此刻，你作何选择" in resumed.text
+
+
+def test_resume_ended_save_shows_ending(client: TestClient) -> None:
+    state = _start_state()
+    while not state.ended:
+        pending = state.pending
+        assert pending is not None
+        choice_id = pending.choices[0].choice_id
+        state = submit_choice(
+            state,
+            pending.seed_id,
+            choice_id,
+            pending.prepared_version,
+        ).state
+        if not state.ended:
+            state = prepare_turn(state, make_turn_rng(state))
+
+    resumed = client.post("/game/resume", data={"save": dump_save(state)})
+    assert resumed.status_code == 200
+    assert "结局" in resumed.text
+    assert 'data-clear-save="1"' in resumed.text
