@@ -62,7 +62,9 @@
 - 配置：插件根目录的 `plugins.toml` 写 `enabled = ["official-example"]`；文件不存在或没有 `enabled` 键时全部启用，`enabled = []` 表示一个都不启用。
 - 调用：`load_seed_plugins(root)` 自动读配置；`load_seed_plugins(root, enabled=frozenset({...}))` 覆盖文件。v1 的 `load_plugins` 同理。
 - 结果：被禁用的插件不加载、不校验，记在 `registry.disabled`，不会进 `errors`，也不会进 `registry.events`。
-- 失败：配置本身非法（未知字段、`enabled` 不是字符串列表）抛 `PluginConfigError`，不静默忽略。
+- 缺失：启用列表中没有对应目录的 ID 记入 `registry.missing`，存在但加载失败的目录记入 `registry.errors`。
+- 失败：配置含未知字段、`enabled` 不是列表或含非法插件 ID 时抛 `PluginConfigError`。
+- 新版宿主开局锁定名单、恢复时使用存档名单，显式传入 `enabled`。版本比对及进度留档由 B3、D3 实现。
 
 ## 4. 调用时序
 
@@ -126,7 +128,7 @@ C 的 5 条集成测试（PR #4）对应关系：
 
 - A：`StandardEffect` 扩展清单和数值范围；`prepare_turn` 是否需要独立的插件种子来源参数（现在由调用方拼 `seeds`）。
 - C：v2 事件格式是否足够表达人物、好感度和任务链。
-- D：展示字段、存档中的 `plugin_states` / `plugin_versions`（启停配置已定为 `plugins/plugins.toml`）。
+- D：展示字段、存档中的 `plugin_states` / `plugin_versions`（静态默认配置为 `plugins/plugins.toml`，开局和读档由宿主显式传入名单）。
 
 ## 10. 本 PR 的范围
 

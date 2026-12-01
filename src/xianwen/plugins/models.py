@@ -25,6 +25,7 @@ class PluginRegistry:
     plugins: tuple[LoadedPlugin, ...] = ()
     errors: tuple[PluginLoadError, ...] = ()
     disabled: tuple[str, ...] = ()  # 被启停配置排除、未加载的插件 ID
+    missing: tuple[str, ...] = ()  # 启用名单中没有对应目录的插件 ID
 
     @property
     def events(self) -> tuple[Event, ...]:
@@ -50,6 +51,7 @@ class SeedPluginRegistry:
     plugins: tuple[LoadedSeedPlugin, ...] = ()
     errors: tuple[PluginLoadError, ...] = ()
     disabled: tuple[str, ...] = ()  # 被启停配置排除、未加载的插件 ID
+    missing: tuple[str, ...] = ()  # 启用名单中没有对应目录的插件 ID
 
     @property
     def events(self) -> tuple[SeedEvent, ...]:

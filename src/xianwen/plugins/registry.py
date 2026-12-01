@@ -28,7 +28,8 @@ def load_plugins(
     disabled: list[str] = []
     seen_plugin_ids: set[str] = set()
     seen_event_ids: set[str] = {MORNING_TRAINING.id}
-    for directory in sorted(path for path in root.iterdir() if path.is_dir()):
+    directories = sorted(path for path in root.iterdir() if path.is_dir())
+    for directory in directories:
         if allowed is not None and directory.name not in allowed:
             disabled.append(directory.name)
             continue
@@ -53,4 +54,7 @@ def load_plugins(
         plugins=tuple(plugins),
         errors=tuple(errors),
         disabled=tuple(disabled),
+        missing=tuple(sorted(allowed.difference(path.name for path in directories)))
+        if allowed is not None
+        else (),
     )

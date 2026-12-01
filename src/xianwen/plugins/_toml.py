@@ -5,11 +5,23 @@ v1（旧回合）和 v2（新种子回合）加载器共用，避免两套错误
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from xianwen.plugins.errors import PluginLoadError
+
+_PLUGIN_ID = re.compile(r"^[a-z][a-z0-9-]*$")
+
+
+def is_plugin_id(value: object) -> TypeGuard[str]:
+    """校验插件 ID，并保留基础内容命名空间。"""
+    return (
+        isinstance(value, str)
+        and value != "base"
+        and _PLUGIN_ID.fullmatch(value) is not None
+    )
 
 
 def read_toml(path: Path, plugin_id: str) -> dict[str, Any]:

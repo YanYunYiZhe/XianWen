@@ -126,14 +126,27 @@ def test_empty_enabled_disables_all_plugins(tmp_path: Path) -> None:
     assert registry.disabled == ("alpha", "beta")
 
 
-def test_unknown_enabled_id_is_ignored(tmp_path: Path) -> None:
-    _write_plugin(tmp_path, "alpha")
-    _write_config(tmp_path, 'enabled = ["alpha", "missing-plugin"]\n')
+@pytest.mark.parametrize("api_version", ["1", "2"])
+def test_missing_enabled_ids_are_reported(tmp_path: Path, api_version: str) -> None:
+    _write_plugin(tmp_path, "alpha", api_version=api_version)
+    _write_plugin(tmp_path, "disabled", api_version=api_version)
+    (tmp_path / "broken").mkdir()
+    (tmp_path / "also-missing").touch()
+    _write_config(
+        tmp_path, 'enabled = ["alpha", "missing-plugin", "broken", "also-missing"]\n'
+    )
+    load = load_plugins if api_version == "1" else load_seed_plugins
 
-    registry = load_seed_plugins(tmp_path)
+    registry = load(tmp_path)
 
     assert [plugin.id for plugin in registry.plugins] == ["alpha"]
-    assert registry.disabled == ()
+    assert registry.disabled == ("disabled",)
+    assert registry.missing == ("also-missing", "missing-plugin")
+    assert [error.plugin_id for error in registry.errors] == ["broken"]
+
+    explicit = load(tmp_path, enabled=frozenset({"alpha", "absent"}))
+    assert explicit.missing == ("absent",)
+    assert explicit.errors == ()
 
 
 def test_v1_loader_respects_config(tmp_path: Path) -> None:
@@ -174,3 +187,16 @@ def test_enabled_must_be_a_list(tmp_path: Path) -> None:
 
     with pytest.raises(PluginConfigError, match="must be a list"):
         load_plugin_config(path)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ['"Alpha"', '"a_b"', '" alpha"', '"alpha "', '""', '"1alpha"', '"base"', "1"],
+)
+def test_enabled_entries_must_be_valid_plugin_ids(tmp_path: Path, entry: str) -> None:
+    _write_config(tmp_path, f"enabled = [{entry}]\n")
+
+    with pytest.raises(
+        PluginConfigError, match="invalid plugins.toml enabled plugin id"
+    ):
+        load_plugin_config(tmp_path / "plugins.toml")

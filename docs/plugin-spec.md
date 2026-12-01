@@ -237,7 +237,7 @@ v2 目前的边界：
 
 ## 11. 启用与禁用（M4）
 
-默认全部启用。宿主在插件根目录放一个 `plugins.toml`：
+插件根目录的 `plugins.toml` 提供开发或开局默认配置。
 
 ```toml
 # plugins/plugins.toml
@@ -246,7 +246,7 @@ enabled = ["official-example"]
 
 - 文件不存在或没有 `enabled` 键：全部启用。
 - `enabled = []`：一个都不启用。
-- 列表里不存在的插件 ID：忽略。
+- 启用名单中没有对应目录的 ID 记入 `registry.missing`，按 ID 排序。目录存在但校验失败时记入 `registry.errors`。其他插件照常加载。
 - 被禁用的插件不加载、不校验，不会出现在 `registry.plugins` / `registry.events`，而是记在 `registry.disabled`。
 
 调用方式（v1、v2 一致）：
@@ -264,4 +264,6 @@ registry = load_seed_plugins(  # 显式覆盖文件
 registry = load_seed_plugins(Path("plugins"), enabled=frozenset())  # 全部禁用
 ```
 
-配置写错（未知字段、`enabled` 不是字符串列表）会抛 `PluginConfigError`，不会静默当作“全部启用”。
+配置有未知字段或 `enabled` 格式非法时抛 `PluginConfigError`。列表元素必须符合 `^[a-z][a-z0-9-]*$`，保留 ID `base` 不可用。
+
+新版宿主在开局锁定玩家选定的名单，局内无开关。宿主通过显式 `enabled` 传入本局名单，读档时以存档的 `plugin_id`、`version`、`api_version` 为准。宿主可用 `missing` 提示开局名单的拼写错误，恢复时跳过缺失或不兼容插件并保留名单与进度。读档版本比对、缺失插件进度留档和恢复由 B3、D3 实现。加载器筛选可用于 PR #4 用例 2（禁用排除），用例 4（存档恢复）仍依赖新版存档。

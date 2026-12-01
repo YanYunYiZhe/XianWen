@@ -16,6 +16,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from xianwen.plugins._toml import is_plugin_id
 from xianwen.plugins.errors import PluginConfigError
 
 CONFIG_FILENAME = "plugins.toml"
@@ -72,9 +73,10 @@ def _enabled_ids(value: object) -> frozenset[str]:
         raise PluginConfigError("plugins.toml enabled must be a list")
     ids: list[str] = []
     for item in value:
-        if not isinstance(item, str) or not item.strip() or item != item.strip():
+        if not is_plugin_id(item):
             raise PluginConfigError(
-                "plugins.toml enabled must contain non-empty plugin ids"
+                f"invalid plugins.toml enabled plugin id: {item!r}"
+                " (expected ^[a-z][a-z0-9-]*$, excluding base)"
             )
         ids.append(item)
     return frozenset(ids)
