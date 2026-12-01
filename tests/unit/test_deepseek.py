@@ -57,6 +57,13 @@ def test_deepseek_narrative_or_fallback(mode: str) -> None:
 def test_token_budget_warns_and_falls_back_through_ending() -> None:
     seed = next(seed for seed in BASE_SEEDS if seed.id == "base.morning_training")
     draft = MockTurnGenerator().generate_narrative((seed,))
+    seeds_by_id = {candidate.id: candidate for candidate in BASE_SEEDS}
+    training_choices = {
+        seed.id: "hold_stance",
+        "base.tide.surge": "enter_the_tide",
+        "base.tide.return": "step_into_the_return",
+        "base.tide.ebb": "take_the_last_tide",
+    }
     usage = iter((48_000, 12_000))
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -84,12 +91,14 @@ def test_token_budget_warns_and_falls_back_through_ending() -> None:
             assert generator.budget_exhausted == (turn >= 1)
             assert generator.used_model == (turn < 2)
             assert pending.scene_text == (
-                draft.scene_text if turn < 2 else seed.fallback_scene_text
+                draft.scene_text
+                if turn < 2
+                else seeds_by_id[pending.seed_id].fallback_scene_text
             )
             state = submit_choice(
                 prepared,
-                seed.id,
-                "hold_stance",
+                pending.seed_id,
+                training_choices[pending.seed_id],
                 pending.prepared_version,
                 seeds=(seed,),
             ).state
