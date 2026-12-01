@@ -1,9 +1,10 @@
 [[events]]
 id = "official-example.meet_traveler"
-fallback_scene_text = "青石镇外，老槐树下有一位披蓑衣的旅人正在歇脚。镇外山道通往后山，竹篮里飘出淡淡的草药香。"
+fallback_scene_text = "青石村外，老槐树下有一位披蓑衣的旅人正在歇脚。村外山道通往后山，竹篮里飘出淡淡的草药香。"
 category = "social"
 weight = 2
 tags = ["traveler"]
+location_ids = ["base.village"]
 
 [[events.choices]]
 id = "talk"

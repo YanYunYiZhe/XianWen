@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from xianwen.core.events.base_content import MORNING_TRAINING
 from xianwen.core.events.narrative import render_fallback_event
 from xianwen.core.events.seed_turn import apply_seed_choice
+from xianwen.core.events.selection import is_seed_eligible
 from xianwen.core.events.start import start_new_game
 from xianwen.plugins import load_seed_plugin, load_seed_plugins
 
@@ -45,11 +47,12 @@ effect = { cultivation_delta = 0 }
 
 def test_plugin_event_registered_when_enabled() -> None:
     """§6.4-1: 启用插件后，注册表中出现插件事件。"""
-    loaded = load_seed_plugin(PLUGIN_DIR)
+    registry = load_seed_plugins(PLUGIN_DIR.parent)
 
-    assert loaded.id == "official-example"
-    assert loaded.api_version == "2"
-    seed = loaded.events[0]
+    assert [plugin.id for plugin in registry.plugins] == ["official-example"]
+    assert registry.plugins[0].api_version == "2"
+    assert registry.errors == ()
+    seed = registry.events[0]
     assert seed.id == "official-example.meet_traveler"
     assert seed.source_plugin_id == "official-example"
     assert [choice.id for choice in seed.choices] == ["talk", "leave"]
@@ -110,6 +113,6 @@ def test_broken_plugin_does_not_crash_base_game(tmp_path: Path) -> None:
     assert registry.errors[0].plugin_id == "official-example"
     assert [event.id for event in registry.events] == ["road-notes.meet_traveler"]
 
-    # 基础开局不受坏插件影响
+    # 基础开局不受坏插件影响：基础种子在当前状态仍可进入候选池
     state = start_new_game()
-    assert state.player.cultivation == 0
+    assert is_seed_eligible(state, MORNING_TRAINING)
