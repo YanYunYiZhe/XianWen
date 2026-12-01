@@ -1,0 +1,27 @@
+{
+  "plugin_id": "official-example",
+  "plugin_version": "0.1.0",
+  "api_version": "2",
+  "entry": {
+    "id": "people",
+    "label": "山中故人",
+    "slot": "game.navigation"
+  },
+  "panel": {
+    "id": "people",
+    "title": "山中故人",
+    "kind": "list_detail",
+    "items_key": "characters",
+    "primary_key": "name",
+    "secondary_key": "subtitle",
+    "fields": [
+      { "key": "affinity", "label": "好感", "kind": "meter", "max": 5 },
+      { "key": "quest_status", "label": "任务", "kind": "text" }
+    ],
+    "actions": [
+      { "id": "talk", "label": "交谈", "style": "primary" },
+      { "id": "accept_quest", "label": "接受委托", "style": "secondary" },
+      { "id": "complete_quest", "label": "交还药篓", "style": "secondary" }
+    ]
+  }
+}
