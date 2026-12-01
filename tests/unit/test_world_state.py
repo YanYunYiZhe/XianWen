@@ -14,6 +14,7 @@ from xianwen.core import (
     apply_state_transition,
     build_state_transition,
     create_initial_world,
+    roll_time_slot,
 )
 
 
@@ -73,6 +74,7 @@ def test_dynamic_only_transition_keeps_turn_and_year() -> None:
 
     assert committed.core.turn == 1
     assert committed.core.year == 1
+    assert committed.core.time_slot == initial.core.time_slot
     assert committed.core.state_version == 2
     assert committed.dynamic.flags == new_dynamic.flags
 
@@ -101,6 +103,17 @@ def test_year_cannot_change_independently_of_turn() -> None:
 
     with pytest.raises(InvalidStateTransitionError):
         apply_state_transition(initial, transition)
+
+
+def test_each_year_rolls_a_stable_time_slot() -> None:
+    first = create_initial_world(world_seed=7)
+    second = create_initial_world(world_seed=7)
+    advanced = advance_world(first)
+
+    assert first.core.time_slot == second.core.time_slot
+    assert first.core.time_slot == roll_time_slot(7, 1)
+    assert advanced.core.time_slot == roll_time_slot(7, 2)
+    assert advanced.core.time_slot in {"morning", "day", "dusk", "night"}
 
 
 def test_worldline_cannot_change_during_normal_transition() -> None:

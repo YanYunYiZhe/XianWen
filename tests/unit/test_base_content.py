@@ -41,13 +41,18 @@ def test_start_new_game_registers_base_locations() -> None:
     assert {location.id for location in BASE_LOCATIONS} == location_ids
 
 
-def test_base_library_has_three_seed_events() -> None:
+def test_base_library_lists_the_scheduled_seeds() -> None:
     seed_ids = [seed.id for seed in BASE_SEEDS]
 
     assert seed_ids == [
         "base.morning_training",
         "base.village_well_gossip",
+        "base.north_mountain_path",
+        "base.spirit_mine",
         "base.secret_realm_mist",
+        "base.tide.surge",
+        "base.tide.return",
+        "base.tide.ebb",
     ]
     for seed in BASE_SEEDS:
         assert 2 <= len(seed.choices) <= 4
@@ -63,6 +68,8 @@ def test_new_game_village_seeds_are_eligible() -> None:
     assert eligible_ids == {
         "base.morning_training",
         "base.village_well_gossip",
+        "base.north_mountain_path",
+        "base.spirit_mine",
     }
 
 
@@ -70,8 +77,12 @@ def test_new_game_candidates_exclude_secret_realm() -> None:
     state = start_new_game()
 
     chosen = select_candidate_seeds(state, BASE_SEEDS, random.Random(0))
-
-    assert {seed.id for seed in chosen} == {
+    village_ids = {
         "base.morning_training",
         "base.village_well_gossip",
+        "base.north_mountain_path",
+        "base.spirit_mine",
     }
+
+    assert len(chosen) == 3
+    assert {seed.id for seed in chosen} <= village_ids

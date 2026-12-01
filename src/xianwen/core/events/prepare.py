@@ -8,6 +8,12 @@ from collections.abc import Sequence
 from dataclasses import replace
 from random import Random
 
+from xianwen.core.events.base_content import (
+    TIDE_BY_YEAR,
+    TIDE_STAGE,
+    TIDE_WORLDLINE_ID,
+    TIDE_YEARS,
+)
 from xianwen.core.events.endings import GameEndedError
 from xianwen.core.events.foreshadow import (
     build_prepare_candidates,
@@ -22,7 +28,11 @@ from xianwen.core.events.narrative import (
 )
 from xianwen.core.events.pool import collect_seed_pool
 from xianwen.core.events.seed import SeedEvent
-from xianwen.core.events.selection import RandomSource
+from xianwen.core.events.selection import (
+    NoEligibleSeedError,
+    RandomSource,
+    is_seed_eligible,
+)
 from xianwen.core.events.turn_generator import TurnGenerator
 from xianwen.core.generation.commit import commit_generated_content
 from xianwen.core.generation.models import (
@@ -32,7 +42,12 @@ from xianwen.core.generation.models import (
 from xianwen.core.generation.validation import validate_content_generation
 from xianwen.core.state.game_state import GameState
 from xianwen.core.state.pending import PendingChoice, PendingTurn
-from xianwen.core.state.world_state import WorldSnapshot
+from xianwen.core.state.world_state import (
+    DEFAULT_WORLDLINE_ID,
+    DEFAULT_WORLDLINE_STAGE,
+    WorldSnapshot,
+    switch_worldline,
+)
 
 
 def make_turn_rng(state: GameState) -> Random:
@@ -54,6 +69,7 @@ def prepare_turn(
     if state.pending is not None:
         return state
 
+    state = _align_scheduled_worldline(state)
     pool = collect_seed_pool(state, seeds)
     due = select_due_foreshadows(state)
     due_ids: tuple[str, ...] = ()
@@ -62,7 +78,7 @@ def prepare_turn(
         state = mark_foreshadows_due(state, due)
         due_ids = tuple(record.id for record in due)
         payoff_seed_id = select_payoff_seed(state, pool, due).id
-    candidates = build_prepare_candidates(state, pool, rng)
+    candidates = _candidates_for_year(state, pool, rng)
     rendered = _render_narrative(generator, candidates)
     world = state.world
     if generator is not None:
@@ -80,6 +96,38 @@ def prepare_turn(
         payoff_seed_id=payoff_seed_id,
     )
     return replace(state, world=world, pending=pending)
+
+
+def _align_scheduled_worldline(state: GameState) -> GameState:
+    """按年份把世界线拨到灵潮或主线。年份和回合不动。"""
+    if state.world.core.year in TIDE_YEARS:
+        worldline_id = TIDE_WORLDLINE_ID
+        worldline_stage = TIDE_STAGE
+    else:
+        worldline_id = DEFAULT_WORLDLINE_ID
+        worldline_stage = DEFAULT_WORLDLINE_STAGE
+    world = switch_worldline(
+        state.world,
+        worldline_id=worldline_id,
+        worldline_stage=worldline_stage,
+    )
+    if world is state.world:
+        return state
+    return replace(state, world=world)
+
+
+def _candidates_for_year(
+    state: GameState,
+    pool: Sequence[SeedEvent],
+    rng: RandomSource,
+) -> tuple[SeedEvent, ...]:
+    """灵潮年只锁定重大事件。其他年份仍从合格池抽 2–3 条。"""
+    scheduled = TIDE_BY_YEAR.get(state.world.core.year)
+    if scheduled is None:
+        return build_prepare_candidates(state, pool, rng)
+    if not is_seed_eligible(state, scheduled):
+        raise NoEligibleSeedError("scheduled tide event is not eligible")
+    return (scheduled,)
 
 
 def _render_narrative(

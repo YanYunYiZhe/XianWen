@@ -10,6 +10,7 @@ from typing import Protocol
 from xianwen.core.events.seed import SeedEvent, StateRequirement
 from xianwen.core.state.game_state import GameState
 from xianwen.core.state.player_state import PlayerState
+from xianwen.core.state.world_state import TIME_SLOTS
 
 
 class RandomSource(Protocol):
@@ -43,6 +44,13 @@ def is_seed_eligible(state: GameState, seed: SeedEvent) -> bool:
     if seed.conditions:
         return False
 
+    # 空 time_slots 不限制。未知时段或与本年时段不符则不合格。
+    if seed.time_slots:
+        if any(slot not in TIME_SLOTS for slot in seed.time_slots):
+            return False
+        if core.time_slot not in seed.time_slots:
+            return False
+
     return _matches_required_state(player, core.year, seed.required_state)
 
 
@@ -55,10 +63,11 @@ def select_candidate_seeds(
 ) -> tuple[SeedEvent, ...]:
     """先过滤合格种子，再按 weight 无放回抽出最多 3 个。"""
     eligible = tuple(seed for seed in seeds if is_seed_eligible(state, seed))
-    if not eligible:
+    drawable = [seed for seed in eligible if seed.weight > 0]
+    if not drawable:
         raise NoEligibleSeedError("no eligible seed for current game state")
 
-    remaining = list(eligible)
+    remaining = drawable
     chosen: list[SeedEvent] = []
     take = min(max_candidates, len(remaining))
     for _ in range(take):
