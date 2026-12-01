@@ -3,32 +3,39 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>云州散修 · 第 {{ state.year }} 年</title>
+    <title>仙闻 · 第 {{ state.world.core.year }} 年</title>
   </head>
   <body>
-    <h1>云州散修</h1>
-    <p>第 {{ state.year }} 年 ｜ 修为 {{ state.cultivation }}</p>
+    <header>
+      <h1>仙闻</h1>
+      <p>
+        第 {{ state.world.core.year }} 年 ｜ 修为 {{ state.player.cultivation }} ｜
+        所在 {{ location_name }}
+      </p>
+    </header>
     {% if error %}
     <p role="alert">{{ error }}</p>
     {% endif %}
-    {% if result_text %}
-    <section>
-      <h2>本回合结算</h2>
-      <p>{{ result_text }}</p>
-    </section>
-    {% endif %}
-    <section>
-      <h2>当前事件</h2>
-      <p>{{ event.scene_text }}</p>
+    <main>
+      <section>
+        <h2>此刻</h2>
+        <p>{{ pending.scene_text }}</p>
+      </section>
       <form method="post" action="/game/choice">
+        <p>此刻，你作何选择</p>
         <input type="hidden" name="save" value="{{ save_json }}" />
-        <input type="hidden" name="event_id" value="{{ event.id }}" />
-        {% for choice in event.choices %}
-        <button type="submit" name="choice_id" value="{{ choice.id }}">
-          {{ choice.label }}
+        <input type="hidden" name="event_id" value="{{ pending.seed_id }}" />
+        <input
+          type="hidden"
+          name="expected_version"
+          value="{{ pending.prepared_version }}"
+        />
+        {% for choice in pending.choices %}
+        <button type="submit" name="choice_id" value="{{ choice.choice_id }}">
+          {{ choice.display_text }}
         </button>
         {% endfor %}
       </form>
-    </section>
+    </main>
   </body>
 </html>
