@@ -1,0 +1,29 @@
+{
+  "state_schema": 1,
+  "characters": [
+    {
+      "id": "alan-example.alan",
+      "name": "阿岚",
+      "subtitle": "青石村口的采药人",
+      "location_id": "base.village",
+      "state_defaults": {"affinity": 2, "talked_year": 0}
+    }
+  ],
+  "state_defaults": {"affinity": 2, "talked_year": 0},
+  "actions": [
+    {
+      "id": "talk",
+      "target_ids": ["alan-example.alan"],
+      "conditions": [
+        {"kind": "at_target_location", "reason": "到青石村口才能与阿岚交谈。"},
+        {"kind": "state_year_ne", "key": "talked_year", "reason": "本年已交谈，请来年再访。"},
+        {"kind": "state_int_lt", "key": "affinity", "value": 5, "reason": "好感已满。"}
+      ],
+      "updates": [
+        {"kind": "increment_int", "key": "affinity", "amount": 1},
+        {"kind": "set_current_year", "key": "talked_year"}
+      ],
+      "result_text": "你听阿岚说起山里的药草。好感 +1。"
+    }
+  ]
+}
