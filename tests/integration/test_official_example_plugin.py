@@ -1,8 +1,9 @@
 """官方示例插件集成测试（api_version="2" 种子回合）。
 
 对应任务书 §6.4。插件目录为仓库内 ``plugins/official-example``，
-加载器与 v2 内容注册已合入 develop；禁用配置（M4）与存档恢复（M2）
-尚未开放，相关用例保持 skip，不伪造运行成功结果。
+加载器与 v2 内容注册已合入 develop；禁用配置（M4，PR #13）已开放，
+用例 2 已按显式 ``enabled`` 名单实现；存档恢复（M2/D3）尚未开放，
+用例 4 保持 skip，不伪造运行成功结果。
 """
 
 from pathlib import Path
@@ -60,8 +61,43 @@ def test_plugin_event_registered_when_enabled() -> None:
 
 
 def test_plugin_event_excluded_when_disabled() -> None:
-    """§6.4-2: 禁用插件后，插件事件不参与候选，基础事件仍可用。"""
-    pytest.skip(reason="等待 M4 启用/禁用配置开放")
+    """§6.4-2: 禁用插件后，插件事件不参与候选，基础事件仍可用。
+
+    依赖 M4 启停配置（PR #13）：``load_seed_plugins`` 支持显式 ``enabled``
+    名单；被排除的插件不加载、不校验、不产生事件，目录名记入
+    ``registry.disabled``；名单中不存在的 ID 记入 ``registry.missing``。
+    """
+    # 显式空名单：official-example 被禁用，事件池为空，disabled 记录目录名。
+    empty_registry = load_seed_plugins(PLUGIN_DIR.parent, enabled=frozenset())
+    assert empty_registry.plugins == ()
+    assert empty_registry.events == ()
+    assert empty_registry.errors == ()
+    assert empty_registry.disabled == ("official-example",)
+    assert empty_registry.missing == ()
+
+    # 显式只启用 official-example：正常加载，disabled/missing 均为空。
+    enabled_registry = load_seed_plugins(
+        PLUGIN_DIR.parent,
+        enabled=frozenset({"official-example"}),
+    )
+    assert [plugin.id for plugin in enabled_registry.plugins] == ["official-example"]
+    assert [event.id for event in enabled_registry.events] == [
+        "official-example.meet_traveler"
+    ]
+    assert enabled_registry.disabled == ()
+    assert enabled_registry.missing == ()
+
+    # 名单含不存在的插件 id：真实插件照常加载，未知 id 进 missing（排序）。
+    missing_registry = load_seed_plugins(
+        PLUGIN_DIR.parent,
+        enabled=frozenset({"official-example", "not-a-real-plugin"}),
+    )
+    assert [plugin.id for plugin in missing_registry.plugins] == ["official-example"]
+    assert [event.id for event in missing_registry.events] == [
+        "official-example.meet_traveler"
+    ]
+    assert missing_registry.disabled == ()
+    assert missing_registry.missing == ("not-a-real-plugin",)
 
 
 def test_plugin_event_completes_state_transition() -> None:
