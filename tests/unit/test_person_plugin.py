@@ -296,3 +296,24 @@ def test_prepare_talk_rejects_wrong_location_out_of_bounds_and_bad_request(
         PersonActionRequest.model_validate(
             {**example["talk_request"], "expected_version": True}
         )
+
+
+@pytest.mark.parametrize(
+    ("operation", "key"),
+    [("set_current_year", "affinity"), ("increment_int", "talked_year")],
+)
+def test_person_declaration_rejects_conflicting_year_and_counter_fields(
+    tmp_path: Path, example: dict[str, Any], operation: str, key: str
+) -> None:
+    updates = example["people"]["actions"][0]["updates"]
+    if operation == "set_current_year":
+        updates[1] = {"kind": operation, "key": key}
+    else:
+        updates[0] = {"kind": operation, "key": key, "amount": 1}
+    _write_plugin(tmp_path, example, "alan-example")
+    registry = load_seed_plugins(tmp_path, enabled=frozenset({"alan-example"}))
+
+    assert registry.plugins == ()
+    assert registry.events == ()
+    assert len(registry.errors) == 1
+    assert registry.errors[0].reason == f"year fields cannot be counters: {key}"
