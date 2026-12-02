@@ -107,8 +107,6 @@ def test_turn_runs_without_key_or_network(
 def test_locked_turn_is_not_redrawn(client: TestClient) -> None:
     page = client.post("/game/start").text
     event_id = _hidden(page, "event_id")
-    scene = re.search(r"<p>(.*?)</p>", page, re.S)
-    assert scene is not None
 
     again = _next_turn(client, page)
     assert again.status_code == 200
@@ -298,3 +296,22 @@ def test_resume_ended_save_shows_ending(client: TestClient) -> None:
     assert resumed.status_code == 200
     assert "结局" in resumed.text
     assert 'data-clear-save="1"' in resumed.text
+
+
+def test_game_page_has_top_nav(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    assert "游历" in page
+    assert 'id="chronicle-open"' in page
+    assert 'id="chronicle-dialog"' in page
+    assert "设置" in page
+
+
+def test_chronicle_lists_choice_and_year_filter(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    assert "这一年尚未写下任何一笔" in page
+
+    result = _choose(client, page).text
+    assert "修行事件簿" in result
+    assert "第 1 年 · 回合 1" in result
+    assert 'data-year="1"' in result
+    assert 'id="chronicle-year"' in result

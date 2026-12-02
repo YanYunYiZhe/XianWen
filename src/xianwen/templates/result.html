@@ -1,30 +1,58 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>仙闻 · 本年结算</title>
-  </head>
-  <body>
-    <header>
-      <h1>仙闻</h1>
-      <p>
-        第 {{ state.world.core.year }} 年 ｜ 修为 {{ state.player.cultivation }} ｜
-        所在 {{ location_name }}
-      </p>
-    </header>
-    <main>
-      <section>
-        <h2>本年结算</h2>
-        <p>{{ result_text }}</p>
-        <p>这段经历已收入事件簿。</p>
-      </section>
-      <form method="post" action="/game/next">
-        <input type="hidden" name="save" value="{{ save_json }}" />
-        <button type="submit">进入第 {{ state.world.core.year }} 年</button>
-      </form>
-    </main>
-    <textarea id="save-data" hidden>{{ save_json }}</textarea>
-    <script src="/static/app.js"></script>
-  </body>
-</html>
+{% extends "base.html" %}
+
+{% block title %}仙闻 · 本年结算{% endblock %}
+{% block body_class %}page-game{% endblock %}
+
+{% block topnav %}
+<a class="nav-link" href="/">游历</a>
+<button class="nav-link" type="button" id="chronicle-open">事件簿</button>
+<span class="nav-link is-disabled" aria-disabled="true">设置</span>
+{% endblock %}
+
+{% block body %}
+<div class="layout">
+  <aside class="panel player-panel">
+    <div class="avatar" aria-hidden="true">散</div>
+    <p class="identity">{{ state.player.identity }}</p>
+    <dl class="stats">
+      <div><dt>修为</dt><dd>{{ state.player.cultivation }}</dd></div>
+      <div><dt>境界</dt><dd>{{ state.player.realm }}</dd></div>
+      <div><dt>所在</dt><dd>{{ location_name }}</dd></div>
+      <div><dt>此行</dt><dd>第 {{ state.world.core.year }} 年</dd></div>
+    </dl>
+    <blockquote>一年已过，来路可回头，去路未可知。</blockquote>
+  </aside>
+
+  <main class="panel round-panel">
+    <p class="muted">
+      第 {{ state.world.core.year }} 年 ｜ 修为 {{ state.player.cultivation }} ｜
+      所在 {{ location_name }}
+    </p>
+    <article class="scene-card">
+      <p class="tag">本年结算</p>
+      <p class="scene-text">{{ result_text }}</p>
+      <p class="muted">这段经历已收入事件簿。</p>
+    </article>
+    <form method="post" action="/game/next">
+      <input type="hidden" name="save" value="{{ save_json }}" />
+      <button class="btn" type="submit">进入第 {{ state.world.core.year }} 年</button>
+    </form>
+  </main>
+
+  <aside class="panel region-panel">
+    <p class="panel-title">云州见闻</p>
+    <p class="region">{{ location_name }}</p>
+    <p class="muted">山雨欲来，灵潮将至。</p>
+    <ul class="news">
+      <li><span class="when">灵潮初起</span>北矿久无人顾，矿脉深处时闻异响。</li>
+      <li><span class="when">村口</span>货郎说，山中近来多了些生面孔。</li>
+    </ul>
+    <p class="muted">见闻暂为静态占位，待世界事件接入。</p>
+  </aside>
+</div>
+{% endblock %}
+
+{% block extra %}
+{% include "_chronicle.html" %}
+<textarea id="save-data" hidden>{{ save_json }}</textarea>
+{% endblock %}

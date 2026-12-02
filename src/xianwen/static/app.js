@@ -52,4 +52,46 @@ document.addEventListener("DOMContentLoaded", () => {
   if (document.body.dataset.clearSave === "1") {
     clearSave();
   }
+
+  // 防止连续点击造成重复提交；不直接禁用按钮，否则按钮携带的 choice_id 会丢失。
+  document.querySelectorAll("form").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      if (form.dataset.submitting === "1") {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitting = "1";
+      form.classList.add("is-submitting");
+      form.setAttribute("aria-busy", "true");
+      const prompt = form.querySelector(".prompt");
+      if (prompt) {
+        prompt.textContent = "正在推演……";
+      }
+    });
+  });
+
+  const chronicleDialog = document.getElementById("chronicle-dialog");
+  const chronicleOpen = document.getElementById("chronicle-open");
+  const chronicleClose = document.getElementById("chronicle-close");
+  const chronicleYear = document.getElementById("chronicle-year");
+
+  if (chronicleDialog && chronicleOpen) {
+    chronicleOpen.addEventListener("click", () => chronicleDialog.showModal());
+    if (chronicleClose) {
+      chronicleClose.addEventListener("click", () => chronicleDialog.close());
+    }
+    chronicleDialog.addEventListener("click", (event) => {
+      if (event.target === chronicleDialog) {
+        chronicleDialog.close();
+      }
+    });
+    if (chronicleYear) {
+      chronicleYear.addEventListener("change", () => {
+        const year = chronicleYear.value;
+        chronicleDialog.querySelectorAll(".entry").forEach((entry) => {
+          entry.hidden = year !== "" && entry.dataset.year !== year;
+        });
+      });
+    }
+  }
 });
