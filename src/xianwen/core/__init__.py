@@ -122,6 +122,10 @@ from xianwen.core.state.player_state import (
     RelationshipValue,
     ReputationValue,
 )
+from xianwen.core.state.plugin_updates import (
+    InvalidPluginStateUpdateError,
+    commit_plugin_updates,
+)
 from xianwen.core.state.world_state import (
     CharacterRecord,
     CoreWorldState,
@@ -176,6 +180,8 @@ __all__ = [
     "select_payoff_seed",
     "build_fallback_summary",
     "GameState",
+    "InvalidPluginStateUpdateError",
+    "commit_plugin_updates",
     "PendingChoice",
     "PendingTurn",
     "PlayerFlag",
