@@ -6,6 +6,14 @@
 {% block topnav %}
 <a class="nav-link is-active" href="/">游历</a>
 <button class="nav-link" type="button" id="chronicle-open">事件簿</button>
+{% for entry in plugin_entries %}
+<form class="nav-form" method="post" action="/game/panel">
+  <input type="hidden" name="save" value="{{ save_json }}" />
+  <input type="hidden" name="plugin_id" value="{{ entry.plugin_id }}" />
+  <input type="hidden" name="panel_id" value="{{ entry.panel.id }}" />
+  <button class="nav-link" type="submit">{{ entry.entry.label }}</button>
+</form>
+{% endfor %}
 <span class="nav-link is-disabled" aria-disabled="true">设置</span>
 {% endblock %}
 
