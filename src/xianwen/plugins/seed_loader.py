@@ -21,6 +21,7 @@ from xianwen.core.events.seed import (
 from xianwen.core.state.world_state import StandardEffect
 from xianwen.plugins._toml import (
     exact_identifier,
+    is_plugin_id,
     read_toml,
     reject_unknown,
     required_text,
@@ -28,7 +29,6 @@ from xianwen.plugins._toml import (
 from xianwen.plugins.errors import PluginLoadError
 from xianwen.plugins.models import LoadedSeedPlugin
 
-_PLUGIN_ID = re.compile(r"^[a-z][a-z0-9-]*$")
 _EVENT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _CHOICE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _PLUGIN_FIELDS = frozenset({"id", "name", "version", "api_version"})
@@ -114,11 +114,7 @@ def _validate_manifest(
             raise PluginLoadError(plugin_id, f"missing plugin.{field_name}")
 
     declared_id = plugin["id"]
-    if (
-        not isinstance(declared_id, str)
-        or not _PLUGIN_ID.fullmatch(declared_id)
-        or declared_id == "base"
-    ):
+    if not is_plugin_id(declared_id):
         raise PluginLoadError(plugin_id, "plugin.id is not a valid namespace")
     if directory.name != declared_id:
         raise PluginLoadError(plugin_id, "directory name must equal plugin.id")
