@@ -1,23 +1,24 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>云州散修</title>
-  </head>
-  <body>
-    <h1>云州散修</h1>
-    <p>十年修行，一念之间。</p>
-    {% if error %}
-    <p role="alert">{{ error }}</p>
-    {% endif %}
-    <form method="post" action="/game/start">
-      <button type="submit">开始游戏</button>
-    </form>
-    <form id="resume-form" method="post" action="/game/resume">
-      <input type="hidden" id="resume-save" name="save" value="" />
-      <button type="submit" id="resume-button" hidden>继续游戏</button>
-    </form>
-    <script src="/static/app.js"></script>
-  </body>
-</html>
+{% extends "base.html" %}
+
+{% block title %}仙闻 · 云州散修{% endblock %}
+{% block body_class %}page-centered{% endblock %}
+
+{% block body %}
+<main class="panel start-card">
+  <h1>仙闻</h1>
+  <p class="subtitle">十年修行，一念之间</p>
+  {% if error %}
+  <p class="alert" role="alert">{{ error }}</p>
+  {% endif %}
+  <form method="post" action="/game/start">
+    <button class="btn" type="submit">开始游戏</button>
+  </form>
+  <form id="resume-form" method="post" action="/game/resume">
+    <input type="hidden" id="resume-save" name="save" value="" />
+    <button class="btn secondary" type="submit" id="resume-button" hidden>
+      继续游戏
+    </button>
+  </form>
+  <p class="muted">云州青石村口，一名无名散修，十年为限。</p>
+</main>
+{% endblock %}
