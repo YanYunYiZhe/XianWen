@@ -91,8 +91,13 @@ def play_choice(
 
 
 @router.post("/game/next", response_class=HTMLResponse)
+@router.post("/game/resume", response_class=HTMLResponse)
 def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
-    """结算完成后进入下一回合；已有锁定事件时原样显示，不重抽。"""
+    """进入下一回合；已有锁定事件时原样显示，不重抽。
+
+    `/game/resume` 与 `/game/next` 共用同一逻辑：继续游戏时若存档停在结算
+    之后（pending 为空），会先准备下一回合。
+    """
     try:
         state = load_save(save)
     except SaveFormatError:

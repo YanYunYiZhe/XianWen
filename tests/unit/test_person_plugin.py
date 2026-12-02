@@ -118,6 +118,26 @@ def test_panel_matches_example_and_reads_only_current_plugin(
     ]
 
 
+def test_location_name_is_allowed_and_projected(
+    tmp_path: Path, example: dict[str, Any]
+) -> None:
+    example["ui"]["panel"]["fields"].append(
+        {"key": "location_name", "label": "地点", "kind": "text"}
+    )
+    _write_plugin(tmp_path, example, "alan-example")
+    registry = load_seed_plugins(tmp_path, enabled=frozenset({"alan-example"}))
+    state = start_new_game()
+    village = next(
+        place for place in state.world.dynamic.locations if place.id == "base.village"
+    )
+
+    assert registry.errors == ()
+    view = read_person_panel(registry, state, "alan-example", "people")
+    people = view["characters"]
+    assert isinstance(people, list)
+    assert people[0]["location_name"] == village.name
+
+
 @pytest.mark.parametrize(
     "kind", ["location", "button", "private_field", "missing_file"]
 )
