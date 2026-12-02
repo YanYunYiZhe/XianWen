@@ -1,0 +1,21 @@
+{
+  "plugin_id": "alan-example",
+  "plugin_version": "0.1.0",
+  "api_version": "2",
+  "entry": {
+    "id": "people",
+    "slot": "game.navigation",
+    "order": 100,
+    "label": "人物系统"
+  },
+  "panel": {
+    "id": "people",
+    "title": "人物系统",
+    "kind": "list_detail",
+    "items_key": "characters",
+    "primary_key": "name",
+    "secondary_key": "subtitle",
+    "fields": [{"key": "affinity", "label": "好感", "kind": "meter", "max": 5}],
+    "actions": [{"id": "talk", "label": "交谈", "style": "primary"}]
+  }
+}

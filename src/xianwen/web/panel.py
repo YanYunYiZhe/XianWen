@@ -171,9 +171,9 @@ def _mapping(source: Mapping[str, Any], key: str) -> Mapping[str, Any]:
 
 def _sequence(source: Mapping[str, Any], key: str) -> list[object]:
     value = source.get(key)
-    if not isinstance(value, list):
+    if not isinstance(value, (list, tuple)):
         raise PanelViewError(f"{key} 必须是列表")
-    return value
+    return list(value)
 
 
 def _text(source: Mapping[str, Any], key: str) -> str:

@@ -24,6 +24,10 @@ from xianwen.core import (
     submit_choice,
 )
 from xianwen.core.state.game_state import GameState
+from xianwen.plugins import PluginPanelError, SeedPluginRegistry, read_person_panel
+from xianwen.plugins.people import PluginUI
+from xianwen.web.panel import PanelViewError, build_panel_view
+from xianwen.web.plugins import load_registry, navigation_entries
 from xianwen.web.save import SaveFormatError, dump_save, load_save
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
@@ -37,6 +41,13 @@ _LOCATION_NAMES = {record.id: record.name for record in BASE_LOCATIONS}
 _ENDING_TEXTS = {
     ENDING_INITIATED: ("十年入门", "十年风雨，你终于摸到了道的门槛。"),
     ENDING_MUNDANE: ("十年碌碌", "十年过去，你仍是青石村口那个无名散修。"),
+}
+
+_PANEL_REASONS = {
+    "not_enabled": "本局未启用该插件。",
+    "missing": "插件目录缺失，已跳过。",
+    "incompatible": "插件版本不兼容，已跳过。",
+    "runtime_error": "插件运行时出错。",
 }
 
 
@@ -113,6 +124,86 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
     return _render_turn(request, state)
 
 
+@router.post("/game/panel", response_class=HTMLResponse)
+def show_panel(
+    request: Request,
+    save: Annotated[str, Form()],
+    plugin_id: Annotated[str, Form()],
+    panel_id: Annotated[str, Form()],
+) -> HTMLResponse:
+    """查询人物面板；查询只读，非法插件或面板失败关闭。
+
+    存档随表单提交而不是放进 URL：存档 JSON 可能很长，塞进查询串会触发
+    长度限制，也容易在日志里留下整份游戏状态。
+    """
+    try:
+        state = load_save(save)
+    except SaveFormatError:
+        return _render_broken_save(request)
+
+    registry = load_registry()
+    try:
+        snapshot = read_person_panel(registry, state, plugin_id, panel_id)
+        declaration = _find_ui(registry, plugin_id)
+        view = build_panel_view(declaration.model_dump(), snapshot)
+    except PluginPanelError as exc:
+        status_code = 400 if exc.code == "action_failed" else 404
+        return _render_panel_error(request, state, registry, exc, status_code)
+    except PanelViewError:
+        return _render_panel_error(
+            request,
+            state,
+            registry,
+            PluginPanelError("action_failed", "面板数据无效，请联系插件作者。"),
+            400,
+        )
+    return templates.TemplateResponse(
+        request,
+        "panel.html",
+        {
+            "state": state,
+            "view": view,
+            "save_json": dump_save(state),
+            "location_name": _location_name(state),
+            "plugin_entries": navigation_entries(registry),
+            "panel_error": None,
+        },
+    )
+
+
+def _find_ui(registry: SeedPluginRegistry, plugin_id: str) -> PluginUI:
+    """返回已加载插件的人物界面声明；未登记时按不可用处理。"""
+    for ui in navigation_entries(registry):
+        if ui.plugin_id == plugin_id:
+            return ui
+    raise PluginPanelError("plugin_unavailable", "本局的人物插件不可用。")
+
+
+def _render_panel_error(
+    request: Request,
+    state: GameState,
+    registry: SeedPluginRegistry,
+    exc: PluginPanelError,
+    status_code: int,
+) -> HTMLResponse:
+    """面板不可用时给出明确原因，不渲染空白页。"""
+    reason = _PANEL_REASONS.get(exc.reason or "", "")
+    return templates.TemplateResponse(
+        request,
+        "panel.html",
+        {
+            "state": state,
+            "view": None,
+            "save_json": dump_save(state),
+            "location_name": _location_name(state),
+            "plugin_entries": navigation_entries(registry),
+            "panel_error": str(exc),
+            "panel_reason": reason,
+        },
+        status_code=status_code,
+    )
+
+
 def _render_turn(
     request: Request,
     state: GameState,
@@ -132,6 +223,7 @@ def _render_turn(
             "pending": pending,
             "location_name": _location_name(state),
             "save_json": dump_save(state),
+            "plugin_entries": navigation_entries(load_registry()),
             "error": error,
         },
         status_code=status_code,
@@ -150,6 +242,7 @@ def _render_result(request: Request, result: SeedTurnResult) -> HTMLResponse:
             "state": state,
             "location_name": _location_name(state),
             "save_json": dump_save(state),
+            "plugin_entries": navigation_entries(load_registry()),
             "result_text": result.result_text,
             "event_id": result.event_id,
             "choice_id": result.choice_id,

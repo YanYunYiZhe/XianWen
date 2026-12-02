@@ -451,6 +451,10 @@ blockquote {
   border-bottom-color: var(--accent);
 }
 
+.nav-form {
+  margin: 0;
+}
+
 .nav-link.is-active {
   color: var(--accent);
   border-bottom-color: var(--accent);
@@ -619,7 +623,7 @@ blockquote {
 }
 
 /* 通用插件面板 */
-.panel {
+.plugin-panel {
   border: 1px solid var(--line);
   background: var(--card);
   padding: 20px 22px;
