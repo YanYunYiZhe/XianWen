@@ -20,6 +20,11 @@ from xianwen.plugins.models import (
     PluginRegistry,
     SeedPluginRegistry,
 )
+from xianwen.plugins.person_panel import (
+    PluginPanelError,
+    list_plugin_ui,
+    read_person_panel,
+)
 from xianwen.plugins.registry import load_plugins
 from xianwen.plugins.seed_loader import load_seed_plugin
 from xianwen.plugins.seed_registry import load_seed_plugins
@@ -31,11 +36,14 @@ __all__ = [
     "PluginConfig",
     "PluginConfigError",
     "PluginLoadError",
+    "PluginPanelError",
     "PluginRegistry",
     "SeedPluginRegistry",
+    "list_plugin_ui",
     "load_plugin",
     "load_plugin_config",
     "load_plugins",
     "load_seed_plugin",
     "load_seed_plugins",
+    "read_person_panel",
 ]

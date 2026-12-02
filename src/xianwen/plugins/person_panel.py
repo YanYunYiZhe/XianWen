@@ -1,0 +1,140 @@
+"""面向 Web 的人物入口和面板查询。"""
+
+from typing import Literal
+
+from xianwen.core.state.game_state import GameState
+from xianwen.plugins.models import SeedPluginRegistry
+from xianwen.plugins.people import (
+    AtLocation,
+    DifferentYear,
+    MeterField,
+    Person,
+    PersonAction,
+    PluginUI,
+)
+
+
+class PluginPanelError(LookupError):
+    """提供可映射为面板 HTTP 错误的稳定标识。"""
+
+    def __init__(
+        self,
+        code: Literal["plugin_unavailable", "invalid_panel", "action_failed"],
+        message: str,
+        *,
+        reason: Literal["not_enabled", "missing", "incompatible", "runtime_error"]
+        | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.reason = reason
+
+
+def list_plugin_ui(registry: SeedPluginRegistry) -> tuple[PluginUI, ...]:
+    """列出通过加载校验的人物入口，按 SPI 的顺序排列。"""
+    return tuple(
+        sorted(
+            (
+                plugin.person.ui
+                for plugin in registry.plugins
+                if plugin.person is not None
+            ),
+            key=lambda ui: (ui.entry.slot, ui.entry.order, ui.plugin_id, ui.entry.id),
+        )
+    )
+
+
+def read_person_panel(
+    registry: SeedPluginRegistry, state: GameState, plugin_id: str, panel_id: str
+) -> dict[str, object]:
+    """从当前快照投影面板。查询不修改游戏或插件状态。"""
+    plugin = next((item for item in registry.plugins if item.id == plugin_id), None)
+    if plugin is None:
+        reason: Literal["not_enabled", "missing", "incompatible"] = "not_enabled"
+        if plugin_id in registry.missing:
+            reason = "missing"
+        elif any(error.plugin_id == plugin_id for error in registry.errors):
+            reason = "incompatible"
+        raise PluginPanelError(
+            "plugin_unavailable", "本局的人物插件不可用。", reason=reason
+        )
+    person_plugin = plugin.person
+    if person_plugin is None or person_plugin.ui.panel.id != panel_id:
+        raise PluginPanelError("invalid_panel", "没有找到此人物面板。")
+
+    panel = person_plugin.ui.panel
+    people = person_plugin.people
+    actions = {action.id: action for action in people.actions}
+    stored = {
+        record.key: record.value
+        for record in state.world.dynamic.plugin_states
+        if record.plugin_id == plugin_id
+    }
+    location_names = {
+        location.id: location.name for location in state.world.dynamic.locations
+    }
+    items: list[dict[str, object]] = []
+    for person in people.characters:
+        values = {**people.state_defaults, **person.state_defaults}
+        for key in values:
+            record_key = f"{person.id}.{key}"
+            if record_key not in stored:
+                continue
+            override = stored[record_key]
+            if type(override) is not int:
+                raise PluginPanelError(
+                    "action_failed", "人物进度格式无效。", reason="runtime_error"
+                )
+            values[key] = override
+        text = {
+            "name": person.name,
+            "subtitle": person.subtitle,
+            "location_name": location_names.get(person.location_id, person.location_id),
+        }
+        item: dict[str, object] = {
+            "id": person.id,
+            panel.primary_key: text[panel.primary_key],
+            panel.secondary_key: text[panel.secondary_key],
+        }
+        for field in panel.fields:
+            item[field.key] = (
+                values[field.key] if isinstance(field, MeterField) else text[field.key]
+            )
+        statuses = {}
+        for button in panel.actions:
+            reason_text = action_unavailable_reason(
+                actions[button.id], person, values, state
+            )
+            statuses[button.id] = {
+                "enabled": reason_text is None,
+                "reason": reason_text,
+            }
+        item["actions"] = statuses
+        items.append(item)
+    return {
+        "plugin_id": plugin_id,
+        "panel_id": panel_id,
+        "state_version": state.world.core.state_version,
+        panel.items_key: items,
+    }
+
+
+def action_unavailable_reason(
+    action: PersonAction, person: Person, values: dict[str, int], state: GameState
+) -> str | None:
+    """使用同一动作条件语义判断首个阻止行动的原因。"""
+    if state.ended:
+        return "本局已结束。"
+    if person.id not in action.target_ids:
+        return "该人物不支持此行动。"
+    for condition in action.conditions:
+        match condition:
+            case AtLocation():
+                satisfied = state.player.location_id == person.location_id
+            case DifferentYear():
+                satisfied = values[condition.key] != state.world.core.year
+            case _:
+                satisfied = values[condition.key] < condition.value
+        if not satisfied:
+            return condition.reason
+    return None

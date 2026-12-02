@@ -270,4 +270,4 @@ registry = load_seed_plugins(Path("plugins"), enabled=frozenset())  # 全部禁�
 
 ## 12. 人物插件交互（评审稿）
 
-人物、面板、交谈行动和私有状态的声明见 [人物插件 SPI 草案](plugin-person-spi.md)。草案包含可供插件作者和 Web 对接使用的阿岚样例，现有加载器仍按第 10 节注册种子事件。
+人物、面板、交谈行动和私有状态的声明见 [人物插件 SPI 草案](plugin-person-spi.md)。v2 加载器支持成对读取 `content/people.json` 和根目录 `ui.json`，并继续按第 10 节注册种子事件。文档提供阿岚样例与宿主查询方式。
