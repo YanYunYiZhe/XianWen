@@ -267,3 +267,7 @@ registry = load_seed_plugins(Path("plugins"), enabled=frozenset())  # 全部禁�
 配置有未知字段或 `enabled` 格式非法时抛 `PluginConfigError`。列表元素必须符合 `^[a-z][a-z0-9-]*$`，保留 ID `base` 不可用。
 
 新版宿主在开局锁定玩家选定的名单，局内无开关。宿主通过显式 `enabled` 传入本局名单，读档时以存档的 `plugin_id`、`version`、`api_version` 为准。宿主可用 `missing` 提示开局名单的拼写错误，恢复时跳过缺失或不兼容插件并保留名单与进度。读档版本比对、缺失插件进度留档和恢复由 B3、D3 实现。加载器筛选可用于 PR #4 用例 2（禁用排除），用例 4（存档恢复）仍依赖新版存档。
+
+## 12. 人物插件交互（评审稿）
+
+人物、面板、交谈行动和私有状态的声明见 [人物插件 SPI 草案](plugin-person-spi.md)。草案包含可供插件作者和 Web 对接使用的阿岚样例，现有加载器仍按第 10 节注册种子事件。
