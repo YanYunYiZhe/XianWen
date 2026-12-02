@@ -10,6 +10,7 @@ from xianwen.core.state.world_state import (
     apply_state_transition,
     build_state_transition,
 )
+from xianwen.state_fields import is_credential_field
 
 _PLUGIN_ID = re.compile(r"^[a-z][a-z0-9-]*$")
 _MAX_UPDATES = 64
@@ -45,6 +46,7 @@ def commit_plugin_updates(
     if (
         not isinstance(plugin_id, str)
         or plugin_id == "base"
+        or is_credential_field(plugin_id, None)
         or not _PLUGIN_ID.fullmatch(plugin_id)
     ):
         raise InvalidPluginStateUpdateError("invalid plugin id")
@@ -103,6 +105,8 @@ def _validate_record(record: PluginStateRecord) -> None:
     ):
         raise InvalidPluginStateUpdateError("invalid plugin state key")
     value = record.value
+    if is_credential_field(key, value):
+        raise InvalidPluginStateUpdateError("plugin state cannot contain credentials")
     if isinstance(value, str):
         if len(value) > _MAX_TEXT_LENGTH:
             raise InvalidPluginStateUpdateError("plugin state text is too long")

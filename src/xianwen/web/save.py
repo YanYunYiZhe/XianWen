@@ -39,22 +39,10 @@ from xianwen.core.state.world_state import (
     WorldFlag,
     WorldSnapshot,
 )
+from xianwen.state_fields import is_credential_field
 
 SAVE_SCHEMA_VERSION = 2
 MAX_SAVE_DEPTH = 64
-
-# 任意层级出现这些片段都视为凭据，禁止进入存档。
-_CREDENTIAL_FRAGMENTS = (
-    "api_key",
-    "apikey",
-    "api-key",
-    "token",
-    "secret",
-    "password",
-    "passwd",
-    "authorization",
-    "credential",
-)
 
 # 只允许还原这些不可变数据结构，防止存档构造任意对象。
 _ALLOWED_TYPES: tuple[type, ...] = (
@@ -152,8 +140,7 @@ def _reject_credentials(value: object, depth: int = 0) -> None:
         for key, item in value.items():
             if not isinstance(key, str):
                 raise SaveFormatError("存档的键必须是字符串")
-            normalized = key.lower().replace("-", "_")
-            if any(fragment in normalized for fragment in _CREDENTIAL_FRAGMENTS):
+            if is_credential_field(key, item):
                 raise SaveFormatError(f"存档不得包含凭据字段：{key}")
             _reject_credentials(item, depth + 1)
         return
