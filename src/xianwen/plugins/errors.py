@@ -8,3 +8,7 @@ class PluginLoadError(Exception):
         self.plugin_id = plugin_id
         self.reason = reason
         super().__init__(f"{plugin_id}: {reason}")
+
+
+class PluginConfigError(ValueError):
+    """插件启停配置不合法。宿主应报错而不是静默忽略。"""
