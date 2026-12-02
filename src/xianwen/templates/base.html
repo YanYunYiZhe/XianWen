@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}仙闻{% endblock %}</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body class="{% block body_class %}{% endblock %}"{% block body_attrs %}{% endblock %}>
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark">云州</span>
+        <span class="brand-name">仙闻</span>
+        <span class="brand-sub">十年修行 · 一念之间</span>
+      </a>
+      <nav class="topnav">{% block topnav %}{% endblock %}</nav>
+    </header>
+    {% block body %}{% endblock %}
+    {% block extra %}{% endblock %}
+    <script src="/static/app.js"></script>
+  </body>
+</html>
