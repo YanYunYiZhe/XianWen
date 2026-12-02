@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>仙闻 · 结局</title>
+  </head>
+  <body>
+    <header>
+      <h1>仙闻</h1>
+      <p>十年修行，一念之间。</p>
+    </header>
+    <main>
+      <section>
+        <h2>{{ ending_title }}</h2>
+        <p>{{ ending_text }}</p>
+        <p>
+          第 {{ state.world.core.year }} 年 ｜ 修为
+          {{ state.player.cultivation }}
+        </p>
+      </section>
+      <form method="post" action="/game/start">
+        <button type="submit">重新体验</button>
+      </form>
+    </main>
+  </body>
+</html>

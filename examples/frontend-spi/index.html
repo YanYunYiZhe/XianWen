@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2e9">
+  <meta name="description" content="仙闻水墨书卷界面交互参考稿">
+  <title>仙闻 · 云州散修</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <header class="topbar">
+    <button class="brand" id="brand" type="button" aria-label="返回仙闻开始页"><span class="seal">云州</span><span>仙闻</span><small>十年修行 · 一念之间</small></button>
+    <nav id="topnav" aria-label="主导航"></nav>
+  </header>
+  <div id="app"></div>
+  <footer class="site-foot">仙闻 · 界面参考稿　/　演示剧情与浏览器本地存档，未连接游戏后端</footer>
+  <dialog id="modal" aria-labelledby="modal-title"><button class="close" id="close-modal" type="button" aria-label="关闭">×</button><div id="modal-body"></div></dialog>
+  <script src="ui-spi.js"></script>
+  <script src="mock-plugin-host.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
