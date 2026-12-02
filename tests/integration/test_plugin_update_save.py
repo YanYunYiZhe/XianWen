@@ -1,0 +1,80 @@
+"""插件私有进度能随新版游戏状态保存并继续年度回合。"""
+
+from random import Random
+
+import pytest
+
+from xianwen.core import (
+    PluginStateRecord,
+    commit_plugin_updates,
+    prepare_turn,
+    start_new_game,
+    submit_choice,
+)
+from xianwen.core.state.plugin_updates import InvalidPluginStateUpdateError
+from xianwen.web.save import SaveFormatError, dump_save, load_save
+
+
+def test_plugin_update_survives_save_and_original_event_still_submits() -> None:
+    locked = prepare_turn(start_new_game(), Random(1))
+    assert locked.pending is not None
+    changed = commit_plugin_updates(
+        locked,
+        plugin_id="alan-example",
+        expected_version=locked.world.core.state_version,
+        updates=(
+            PluginStateRecord("alan-example", "alan.affinity", 3),
+            PluginStateRecord("alan-example", "alan.talked_year", 1),
+            PluginStateRecord("alan-example", "alan.quest_token_count", 1),
+        ),
+    )
+
+    restored = load_save(dump_save(changed))
+
+    assert restored == changed
+    assert restored.pending is not None
+    result = submit_choice(
+        restored,
+        restored.pending.seed_id,
+        restored.pending.choices[0].choice_id,
+        restored.pending.prepared_version,
+    )
+    assert result.state.world.core.turn == 2
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["api_key", "access_token", "password", "client_secret", "alan.quest_token_count"],
+)
+def test_credentials_rejected_by_commit_and_save(key: str) -> None:
+    from dataclasses import replace
+
+    state = start_new_game()
+    record = PluginStateRecord("alan-example", key, "sensitive-value")
+    with pytest.raises(InvalidPluginStateUpdateError):
+        commit_plugin_updates(
+            state,
+            plugin_id="alan-example",
+            expected_version=state.world.core.state_version,
+            updates=(record,),
+        )
+    assert state.world.dynamic.plugin_states == ()
+    # 旧状态或外部构造的状态也不能绕过存档检查。
+    unsafe = replace(
+        state,
+        world=replace(
+            state.world,
+            dynamic=replace(
+                state.world.dynamic,
+                plugin_states=(record,),
+            ),
+        ),
+    )
+    with pytest.raises(SaveFormatError):
+        dump_save(unsafe)
+    import json
+
+    payload = json.loads(dump_save(state))
+    payload["plugin_state"] = {"alan-example": {key: "sensitive-value"}}
+    with pytest.raises(SaveFormatError):
+        load_save(json.dumps(payload))

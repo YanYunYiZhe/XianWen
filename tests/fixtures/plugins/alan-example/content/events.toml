@@ -1,0 +1,20 @@
+[[events]]
+id = "alan-example.herb_talk"
+fallback_scene_text = "阿岚把药篓放在石阶上，抬眼看你。"
+category = "social"
+
+[[events.choices]]
+id = "listen"
+fallback_label = "听她说"
+fallback_result_text = "你听阿岚讲起山里的药草。"
+
+[events.choices.effect]
+cultivation_delta = 1
+
+[[events.choices]]
+id = "leave"
+fallback_label = "转身离开"
+fallback_result_text = "你没有多留。"
+
+[events.choices.effect]
+cultivation_delta = 0

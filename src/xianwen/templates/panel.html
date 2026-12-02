@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}仙闻 · {{ view.title if view else "人物志" }}{% endblock %}
+{% block body_class %}page-game{% endblock %}
+
+{% block topnav %}
+<a class="nav-link" href="/">游历</a>
+<button class="nav-link" type="button" id="chronicle-open">事件簿</button>
+{% for entry in plugin_entries %}
+<form class="nav-form" method="post" action="/game/panel">
+  <input type="hidden" name="save" value="{{ save_json }}" />
+  <input type="hidden" name="plugin_id" value="{{ entry.plugin_id }}" />
+  <input type="hidden" name="panel_id" value="{{ entry.panel.id }}" />
+  <button class="nav-link is-active" type="submit">{{ entry.entry.label }}</button>
+</form>
+{% endfor %}
+<span class="nav-link is-disabled" aria-disabled="true">设置</span>
+{% endblock %}
+
+{% block body %}
+<div class="layout">
+  <aside class="panel player-panel">
+    <div class="avatar" aria-hidden="true">散</div>
+    <p class="identity">{{ state.player.identity }}</p>
+    <dl class="stats">
+      <div><dt>修为</dt><dd>{{ state.player.cultivation }}</dd></div>
+      <div><dt>境界</dt><dd>{{ state.player.realm }}</dd></div>
+      <div><dt>所在</dt><dd>{{ location_name }}</dd></div>
+      <div><dt>此行</dt><dd>第 {{ state.world.core.year }} 年</dd></div>
+    </dl>
+    <blockquote>十年修行，一念之间。山雨欲来，灵潮将至。</blockquote>
+  </aside>
+
+  <main class="round-panel">
+    {% if panel_error %}
+    <section class="panel plugin-panel">
+      <header class="panel-head">
+        <h2>人物志</h2>
+      </header>
+      <p class="alert" role="alert">{{ panel_error }}</p>
+      {% if panel_reason %}
+      <p class="muted">{{ panel_reason }}</p>
+      {% endif %}
+      <p class="muted">基础回合不受影响，可以继续游历。</p>
+    </section>
+    {% else %}
+    {% include "_panel.html" %}
+    {% endif %}
+
+    <form method="post" action="/game/resume">
+      <input type="hidden" name="save" value="{{ save_json }}" />
+      <button class="btn" type="submit">回到当前回合</button>
+    </form>
+  </main>
+
+  <aside class="panel region-panel">
+    <p class="panel-title">云州见闻</p>
+    <p class="region">{{ location_name }}</p>
+    <p class="muted">山雨欲来，灵潮将至。</p>
+  </aside>
+</div>
+{% endblock %}
+
+{% block extra %}
+{% include "_chronicle.html" %}
+<textarea id="save-data" hidden>{{ save_json }}</textarea>
+{% endblock %}
