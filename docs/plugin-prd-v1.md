@@ -56,7 +56,7 @@
 
 - 存储：`WorldSnapshot.dynamic.plugin_states`（`PluginStateRecord`：`plugin_id`、`key`、JSON scalar）。
 - 读写：结算后写、准备前读；只允许本插件命名空间，不得写玩家或世界权威字段。
-- 展示：插件返回结构化 view model；D 负责渲染，不执行插件 HTML/JS。
+- 展示：宿主已能从人物声明与当前快照生成结构化面板，D 负责接入 Web 并渲染纯文本与通用组件。 [人物插件 SPI](plugin-person-spi.md)
 - 读档时按接口与进度结构版本判断兼容。安装包版本变化可以保留原进度。插件不可用时保留存档进度，基础内容继续。 [存档兼容规则](plugin-person-spi.md)
 
 ### 3.5 启用与禁用（M4，已实现配置）

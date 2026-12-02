@@ -1,6 +1,6 @@
 # 人物插件 SPI 草案
 
-B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D 实现通用渲染与存档。本文定义首轮交谈的目标契约。现有插件加载器和 Web 尚未接通这些人物接口。
+B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D 实现通用渲染与存档。本文定义首轮交谈的契约。v2 加载器已支持人物声明，Web 可以调用宿主面板查询。HTTP 路由、行动写入和新版读档仍待联调。
 
 [阿岚 JSON 样例](examples/alan-plugin-spi.json) 包含声明、面板、行动请求、响应业务字段及存档片段。D 可以用 `ui` 与 `panel_before` 渲染首屏。`talk_success` 用于面板和表单的测试，完整 HTTP 响应另含 Web 生成的 `save` 字段。
 
@@ -14,13 +14,35 @@ B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D �
 
 B 负责校验清单和 UI 的 ID、版本一致性，以及字段类型、未知字段、重复 ID、未登记地点和无效引用。同名面板或行动可以出现在不同插件中，宿主通过插件 ID 区分。
 
+宿主按本局显式名单调用 v2 加载器。两份人物声明都缺失时按事件插件处理；只提供一份或校验失败时，整个插件进入 `registry.errors`，包括该插件的事件。现阶段人物状态字段为整数，公开文本字段为 `name`、`subtitle`、`location_name`，公开数值字段为 `affinity`。场景通过 `location_ids` 提供当局已登记地点集合，省略时使用基础地点。
+
+C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。宿主从本局已登记的地点读取显示名，前端直接渲染。C2 任务状态采用宿主显式公开字段，例如 `quest_status` 由宿主把经过校验的任务阶段转为可展示文字。首轮白名单暂不接收该字段。
+
 ### 交谈条件和变更
 
 `target_ids` 限定行动对象。`at_target_location` 比较权威快照的 `player.location_id` 与该人物已登记的 `location_id`。移动由核心结算，面板查询和行动提交都重新读取移动后的地点。`state_year_ne` 比较目标人物的 `talked_year` 和核心年份，`state_int_lt` 检查整数状态低于阈值。按声明顺序短路，面板禁用的 `reason` 与行动失败的 `message` 都来自首条未满足条件。阿岚的顺序是地点、本年是否已交谈、好感是否已满。
 
 `increment_int` 增加目标人物的好感，`set_current_year` 将 `talked_year` 写成当前年份。初值 `talked_year = 0` 表示未交谈。B 依据声明计算变更，两项一起提交。首版 `result_text` 是固定纯文本，花括号按普通字符展示。任务奖励由核心校验并应用；任务阶段、一次性领奖和关系阈值触发候选事件属于第二轮，结局变化需另行确认核心边界。
 
-## 2. 面板和行动 HTTP 接口
+## 2. 宿主查询与 HTTP 接口
+
+D 在宿主拿到当前 `GameState` 后可以直接调用以下查询。返回的面板符合下文 GET 响应，`PluginPanelError` 提供错误码和可选原因。面板只读核心快照，不更新年份或状态版本。
+
+```python
+from xianwen.plugins import list_plugin_ui, load_seed_plugins, read_person_panel
+
+registry = load_seed_plugins(
+    plugin_root,
+    enabled=enabled_ids,
+    location_ids=frozenset(place.id for place in state.world.dynamic.locations),
+)
+declarations = [ui.model_dump(mode="json") for ui in list_plugin_ui(registry)]
+panel = read_person_panel(registry, state, "alan-example", "people")
+```
+
+人物私有进度由 `PluginStateRecord(plugin_id, key, value)` 提供，`key` 是 `<人物 ID>.<字段>`，例如 `alan-example.alan.talked_year`。缺少记录时使用声明初值。已有记录的类型无效时返回 `action_failed`。
+
+### HTTP 对接目标
 
 面板和行动都通过宿主当前局上下文定位权威快照。D 在新建或继续游戏时绑定当前局，GET 不在 URL 传存档。版本检查、年度选择和插件行动使用同一份当前状态；浏览器提交的旧快照不得覆盖已提交结果。这个运行时接入属于 B2/D 联调。
 
@@ -59,6 +81,12 @@ B3 按存档中的插件 ID 找到当前安装包，按以下规则恢复。
 插件缺失、进度非法或版本不兼容时，保留原名单、版本和进度并标记插件不可用，基础游戏继续。恢复成功时，Web 将通过校验的私有进度还原为核心的 `PluginStateRecord`。运行时用核心状态计算面板，按宿主通过兼容校验后的当前安装声明返回入口；Web 直接渲染这些入口。写档从同一快照生成信封，读档用 `plugin_state` 还原私有进度。B3/D3 实现兼容校验、迁移和读档提示。
 
 例如，存档是 `version = "0.1.0"`、`api_version = "2"`、`state_schema = 1`。安装包升级到 `"0.2.0"`，接口和进度版本不变且进度有效时，恢复原好感与交谈记录，再写档记录 `"0.2.0"`。若接口改为 `"3"`，或进度版本改为 `2` 且无相应迁移，保留原档条目并隐藏插件入口。
+
+### 运行时记录与存档的映射
+
+- **写档**：先按 `PluginStateRecord.plugin_id` 分组，再将 `key` 按最后一个点拆为人物 ID 与字段名。例如 `("alan-example", "alan-example.alan.talked_year", 2)` 写入 `plugin_state["alan-example"].character_state["alan-example.alan"]["talked_year"] = 2`。宿主用锁定名单确保尚无记录的启用插件也写入条目。
+- **读档**：B3 按条目校验已安装插件的 `api_version` 和 `state_schema`；需要迁移时先迁移，再按声明校验人物、字段和值。通过后 D3 拼接 `<人物 ID>.<字段>` 还原记录，替换该插件在核心快照中的记录；该插件不可用时保留原存档条目，仅已通过校验的插件能提供面板和行动。
+- **来源**：存档的嵌套 `plugin_state` 是恢复插件进度的输入；旧的扁平投影与 `plugin_versions` 不再作为独立来源。读档得到的核心快照用于面板查询，下一次写档再从提交后的快照投影。
 
 ## 4. 第一轮联调验收
 

@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from xianwen.core.events.base_content import BASE_LOCATIONS
 from xianwen.core.events.seed import (
     NarrativeBrief,
     SeedChoice,
@@ -28,6 +29,7 @@ from xianwen.plugins._toml import (
 )
 from xianwen.plugins.errors import PluginLoadError
 from xianwen.plugins.models import LoadedSeedPlugin
+from xianwen.plugins.people import load_person_plugin
 
 _EVENT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _CHOICE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -61,6 +63,7 @@ _STATE_FIELDS = frozenset(
     }
 )
 _API_VERSION = "2"
+_BASE_LOCATION_IDS = frozenset(location.id for location in BASE_LOCATIONS)
 _DEFAULT_CATEGORY = "plugin"
 _DEFAULT_TONE = "平实克制"
 
@@ -69,6 +72,7 @@ def load_seed_plugin(
     directory: Path,
     *,
     reserved_event_ids: frozenset[str] = frozenset(),
+    location_ids: frozenset[str] | None = None,
 ) -> LoadedSeedPlugin:
     """校验一个 api_version = "2" 的插件目录并返回种子事件。"""
     folder_name = directory.name
@@ -80,12 +84,20 @@ def load_seed_plugin(
     plugin = _validate_manifest(manifest, directory, plugin_id)
     document = read_toml(directory / "content" / "events.toml", plugin_id)
     events = _validate_events(document, plugin_id, reserved_event_ids)
+    version = required_text(plugin["version"], "plugin.version", plugin_id)
+    person = load_person_plugin(
+        directory,
+        plugin_id=plugin_id,
+        version=version,
+        location_ids=_BASE_LOCATION_IDS if location_ids is None else location_ids,
+    )
     return LoadedSeedPlugin(
         id=plugin_id,
         name=required_text(plugin["name"], "plugin.name", plugin_id),
-        version=required_text(plugin["version"], "plugin.version", plugin_id),
+        version=version,
         api_version=_API_VERSION,
         events=events,
+        person=person,
     )
 
 
