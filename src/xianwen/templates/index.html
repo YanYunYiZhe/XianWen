@@ -14,5 +14,10 @@
     <form method="post" action="/game/start">
       <button type="submit">开始游戏</button>
     </form>
+    <form id="resume-form" method="post" action="/game/resume">
+      <input type="hidden" id="resume-save" name="save" value="" />
+      <button type="submit" id="resume-button" hidden>继续游戏</button>
+    </form>
+    <script src="/static/app.js"></script>
   </body>
 </html>
