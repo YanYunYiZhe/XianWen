@@ -13,11 +13,12 @@ def load_seed_plugins(
     root: Path,
     *,
     enabled: frozenset[str] | None = None,
+    location_ids: frozenset[str] | None = None,
 ) -> SeedPluginRegistry:
     """按目录名顺序加载 root 下的 v2 插件。不修改基础事件。
 
     ``enabled`` 为 None 时读取 ``root/plugins.toml``；配置文件不存在则全部启用。
-    显式传入的集合优先于配置文件。
+    显式传入的集合优先于配置文件。location_ids 默认使用基础地点。
     """
     if not root.is_dir():
         raise PluginLoadError("", "plugin root is not a directory")
@@ -37,6 +38,7 @@ def load_seed_plugins(
             loaded = load_seed_plugin(
                 directory,
                 reserved_event_ids=frozenset(seen_event_ids),
+                location_ids=location_ids,
             )
         except PluginLoadError as exc:
             errors.append(exc)

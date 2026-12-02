@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from xianwen.core.events.seed import SeedEvent
 from xianwen.core.legacy.models import Event
 from xianwen.plugins.errors import PluginLoadError
+from xianwen.plugins.people import PersonPlugin
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +43,7 @@ class LoadedSeedPlugin:
     version: str
     api_version: str
     events: tuple[SeedEvent, ...]
+    person: PersonPlugin | None = None
 
 
 @dataclass(frozen=True, slots=True)
