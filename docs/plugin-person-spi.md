@@ -40,6 +40,12 @@ panel = read_person_panel(registry, state, "alan-example", "people")
 
 人物私有进度由 `PluginStateRecord(plugin_id, key, value)` 提供，`key` 是 `<人物 ID>.<字段>`，例如 `alan-example.alan.talked_year`。缺少记录时使用声明初值。已有记录的类型无效时返回 `action_failed`。
 
+### 宿主校验交谈
+
+宿主用 `PersonActionRequest.model_validate(payload)` 解析 JSON，字段缺失、额外或类型错误交由 Web 映射为 `invalid_request`。调用 `prepare_person_action(registry, state, request)` 复核同一局的当前快照。交谈与面板共用状态解析、目标、地点和条件顺序。
+
+函数返回 `PersonActionPlan(plugin_id, expected_version, updates, result_text)`，`updates` 是当前插件要提交的 `PluginStateRecord` 元组。阿岚的交谈计划同时包含好感及本年交谈记录，只有 A 的原子入口提交成功后，D 才能返回成功结果并更新存档。函数失败抛出 `PluginActionError` 或 `PluginPanelError`，`GameState` 保持原样。计划可在同一旧快照上重复计算，防止同版本重复生效由实际提交时的版本比较保证。
+
 ### HTTP 对接目标
 
 面板和行动都通过宿主当前局上下文定位权威快照。D 在新建或继续游戏时绑定当前局，GET 不在 URL 传存档。版本检查、年度选择和插件行动使用同一份当前状态；浏览器提交的旧快照不得覆盖已提交结果。这个运行时接入属于 B2/D 联调。

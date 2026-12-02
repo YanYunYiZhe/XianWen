@@ -6,13 +6,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from xianwen.core import start_new_game
 from xianwen.core.state.world_state import PluginStateRecord
 from xianwen.plugins import (
+    PersonActionRequest,
+    PluginActionError,
     PluginPanelError,
     list_plugin_ui,
     load_seed_plugins,
+    prepare_person_action,
     read_person_panel,
 )
 
@@ -165,3 +169,110 @@ def test_entry_sorting_and_missing_panel(
     with pytest.raises(PluginPanelError) as wrong_panel:
         read_person_panel(registry, start_new_game(), "alpha", "wrong")
     assert wrong_panel.value.code == "invalid_panel"
+
+
+def test_prepare_talk_produces_same_plugin_updates_without_mutating_state(
+    tmp_path: Path, example: dict[str, Any]
+) -> None:
+    _write_plugin(tmp_path, example, "alan-example")
+    registry = load_seed_plugins(tmp_path, enabled=frozenset({"alan-example"}))
+    original = start_new_game()
+    request = PersonActionRequest.model_validate(
+        {
+            **example["talk_request"],
+            "expected_version": original.world.core.state_version,
+        }
+    )
+
+    plan = prepare_person_action(registry, original, request)
+
+    assert plan.plugin_id == "alan-example"
+    assert plan.expected_version == original.world.core.state_version
+    assert plan.result_text == example["talk_success"]["message"]
+    assert plan.updates == (
+        PluginStateRecord("alan-example", "alan-example.alan.affinity", 3),
+        PluginStateRecord("alan-example", "alan-example.alan.talked_year", 1),
+    )
+    assert original == start_new_game()
+
+    # 模拟核心已提交后的快照，验证重放与本年条件使用当前版本和当前私有状态。
+    committed = replace(
+        original,
+        world=replace(
+            original.world,
+            core=replace(original.world.core, state_version=plan.expected_version + 1),
+            dynamic=replace(original.world.dynamic, plugin_states=plan.updates),
+        ),
+    )
+    with pytest.raises(PluginActionError) as stale:
+        prepare_person_action(registry, committed, request)
+    assert stale.value.code == "stale_version"
+
+    current = request.model_copy(update={"expected_version": plan.expected_version + 1})
+    with pytest.raises(PluginActionError) as repeated:
+        prepare_person_action(registry, committed, current)
+    assert repeated.value.code == "condition_not_met"
+    rows = read_person_panel(registry, committed, request.plugin_id, request.panel_id)[
+        "characters"
+    ]
+    assert isinstance(rows, list)
+    assert str(repeated.value) == rows[0]["actions"]["talk"]["reason"]
+
+
+@pytest.mark.parametrize(
+    ("request_changes", "error_code"),
+    [
+        ({"plugin_id": "disabled"}, "plugin_unavailable"),
+        ({"panel_id": "unknown"}, "invalid_panel"),
+        ({"action_id": "unknown"}, "invalid_action"),
+        ({"target_id": "alan-example.unknown"}, "invalid_target"),
+    ],
+)
+def test_prepare_talk_rejects_invalid_bindings(
+    tmp_path: Path,
+    example: dict[str, Any],
+    request_changes: dict[str, object],
+    error_code: str,
+) -> None:
+    _write_plugin(tmp_path, example, "alan-example")
+    registry = load_seed_plugins(tmp_path, enabled=frozenset({"alan-example"}))
+    state = start_new_game()
+    request = PersonActionRequest.model_validate(
+        {
+            **example["talk_request"],
+            "expected_version": state.world.core.state_version,
+            **request_changes,
+        }
+    )
+    with pytest.raises((PluginActionError, PluginPanelError)) as caught:
+        prepare_person_action(registry, state, request)
+    assert caught.value.code == error_code
+    assert state == start_new_game()
+
+
+def test_prepare_talk_rejects_wrong_location_out_of_bounds_and_bad_request(
+    tmp_path: Path, example: dict[str, Any]
+) -> None:
+    example["people"]["actions"][0]["updates"][0]["amount"] = 10
+    _write_plugin(tmp_path, example, "alan-example")
+    registry = load_seed_plugins(tmp_path, enabled=frozenset({"alan-example"}))
+    state = start_new_game()
+    request = PersonActionRequest.model_validate(
+        {**example["talk_request"], "expected_version": state.world.core.state_version}
+    )
+    moved = replace(
+        state, player=replace(state.player, location_id="base.secret_realm")
+    )
+    with pytest.raises(PluginActionError) as location:
+        prepare_person_action(registry, moved, request)
+    assert location.value.code == "condition_not_met"
+    assert str(location.value) == "到青石村口才能与阿岚交谈。"
+    with pytest.raises(PluginActionError) as overflow:
+        prepare_person_action(registry, state, request)
+    assert overflow.value.code == "action_failed"
+    assert state == start_new_game()
+
+    with pytest.raises(ValidationError):
+        PersonActionRequest.model_validate(
+            {**example["talk_request"], "expected_version": True}
+        )
