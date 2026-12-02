@@ -80,6 +80,14 @@
       ]
     }
   },
+  "annual_form_after_talk": {"expected_version": 13},
+  "http_status_examples": {
+    "panel_before": 200,
+    "talk_success": 200,
+    "talk_replay": 409,
+    "talk_repeat_current_version": 409,
+    "panel_unavailable": 404
+  },
   "talk_replay": {"ok": false, "code": "stale_version", "message": "游戏状态已更新，请重新打开人物面板。"},
   "talk_repeat_current_version": {"ok": false, "code": "condition_not_met", "message": "本年已交谈，请来年再访。"},
   "panel_unavailable": {
