@@ -1,4 +1,8 @@
-"""Web 最小闭环集成测试。"""
+"""新版 Web 闭环集成测试。
+
+覆盖：开始页、正式回合流程、非法输入、存档往返与安全字段。
+测试不调用真实模型服务，也不允许网络连接。
+"""
 
 import html
 import json
@@ -9,27 +13,44 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from xianwen.core.legacy.engine import new_game
+from xianwen.core import make_turn_rng, prepare_turn, start_new_game
 from xianwen.web.save import SaveFormatError, dump_save, load_save
 
-EVENT_ID = "base.morning_training"
+_HIDDEN_FIELD = r'name="{name}"\s+value="([^"]+)"'
 
 
-def _hidden_save(page: str) -> str:
-    match = re.search(r'name="save" value="([^"]+)"', page)
-    assert match is not None
+def _hidden(page: str, name: str) -> str:
+    match = re.search(_HIDDEN_FIELD.format(name=name), page, re.S)
+    assert match is not None, f"页面缺少隐藏字段 {name}"
     return html.unescape(match.group(1))
 
 
-def _choose(client: TestClient, page: str, choice_id: str) -> httpx.Response:
+def _choices(page: str) -> list[str]:
+    return re.findall(r'name="choice_id" value="([^"]+)"', page)
+
+
+def _choose(client: TestClient, page: str) -> httpx.Response:
+    """选择页面上第一个合法选项。"""
+    choice_ids = _choices(page)
+    assert choice_ids, "页面没有可选项"
     return client.post(
         "/game/choice",
         data={
-            "save": _hidden_save(page),
-            "event_id": EVENT_ID,
-            "choice_id": choice_id,
+            "save": _hidden(page, "save"),
+            "event_id": _hidden(page, "event_id"),
+            "expected_version": _hidden(page, "expected_version"),
+            "choice_id": choice_ids[0],
         },
     )
+
+
+def _next_turn(client: TestClient, page: str) -> httpx.Response:
+    return client.post("/game/next", data={"save": _hidden(page, "save")})
+
+
+def _start_state():
+    state = start_new_game(world_seed=7)
+    return prepare_turn(state, make_turn_rng(state))
 
 
 def test_index_page_has_start_button(client: TestClient) -> None:
@@ -43,10 +64,24 @@ def test_start_game_shows_first_turn(client: TestClient) -> None:
     assert response.status_code == 200
     assert "第 1 年" in response.text
     assert "修为 0" in response.text
-    assert "清晨灵气尚可" in response.text
+    assert "此刻，你作何选择" in response.text
+    assert len(_choices(response.text)) >= 2
 
 
-def test_cultivate_advances_without_key_or_network(
+def test_choice_shows_result_then_next_turn(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    result = _choose(client, page)
+    assert result.status_code == 200
+    assert "本年结算" in result.text
+    assert "进入第 2 年" in result.text
+
+    next_page = _next_turn(client, result.text)
+    assert next_page.status_code == 200
+    assert "第 2 年" in next_page.text
+    assert "此刻，你作何选择" in next_page.text
+
+
+def test_turn_runs_without_key_or_network(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     connection_attempts: list[object] = []
@@ -55,31 +90,38 @@ def test_cultivate_advances_without_key_or_network(
         connection_attempts.append(address)
         raise OSError("Network connections are disabled during this test")
 
-    # The TestClient event loop is already running and requests use ASGI in-process.
     monkeypatch.setattr(socket.socket, "connect", reject_connection)
     monkeypatch.setattr(socket.socket, "connect_ex", reject_connection)
 
-    start = client.post("/game/start")
-    assert start.status_code == 200
-    assert "第 1 年" in start.text
-    response = _choose(client, start.text, "cultivate")
+    page = client.post("/game/start").text
+    response = _choose(client, page)
     assert response.status_code == 200
-    assert "第 2 年" in response.text
-    assert "修为 1" in response.text
     assert not connection_attempts
 
 
-def test_rest_advances_year_only(client: TestClient) -> None:
+def test_locked_turn_is_not_redrawn(client: TestClient) -> None:
     page = client.post("/game/start").text
-    response = _choose(client, page, "rest")
-    assert response.status_code == 200
-    assert "第 2 年" in response.text
-    assert "修为 0" in response.text
+    event_id = _hidden(page, "event_id")
+    scene = re.search(r"<p>(.*?)</p>", page, re.S)
+    assert scene is not None
+
+    again = _next_turn(client, page)
+    assert again.status_code == 200
+    assert _hidden(again.text, "event_id") == event_id
+    assert "此刻，你作何选择" in again.text
 
 
 def test_invalid_choice_returns_error(client: TestClient) -> None:
     page = client.post("/game/start").text
-    response = _choose(client, page, "meditate")
+    response = client.post(
+        "/game/choice",
+        data={
+            "save": _hidden(page, "save"),
+            "event_id": _hidden(page, "event_id"),
+            "expected_version": _hidden(page, "expected_version"),
+            "choice_id": "no.such.choice",
+        },
+    )
     assert response.status_code == 400
     assert "无效" in response.text
 
@@ -87,18 +129,23 @@ def test_invalid_choice_returns_error(client: TestClient) -> None:
 def test_broken_save_returns_error(client: TestClient) -> None:
     response = client.post(
         "/game/choice",
-        data={"save": "{not json}", "event_id": EVENT_ID, "choice_id": "cultivate"},
+        data={
+            "save": "{not json}",
+            "event_id": "base.morning_training",
+            "expected_version": "1",
+            "choice_id": "cultivate",
+        },
     )
     assert response.status_code == 400
     assert "存档" in response.text
 
 
 def test_save_round_trip_and_fields() -> None:
-    state = new_game()
+    state = _start_state()
     assert load_save(dump_save(state)) == state
 
     payload = json.loads(dump_save(state))
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == 2
     assert set(payload) == {
         "schema_version",
         "game",
@@ -110,7 +157,75 @@ def test_save_round_trip_and_fields() -> None:
 
 
 def test_save_rejects_api_key_field() -> None:
-    payload = json.loads(dump_save(new_game()))
+    payload = json.loads(dump_save(_start_state()))
     payload["api_key"] = "sk-test"
     with pytest.raises(SaveFormatError):
         load_save(json.dumps(payload))
+
+
+def test_save_rejects_unknown_type_and_version() -> None:
+    payload = json.loads(dump_save(_start_state()))
+    payload["game"]["type"] = "os.system"
+    with pytest.raises(SaveFormatError):
+        load_save(json.dumps(payload))
+
+    payload = json.loads(dump_save(_start_state()))
+    payload["schema_version"] = 1
+    with pytest.raises(SaveFormatError):
+        load_save(json.dumps(payload))
+
+
+def test_ten_turns_reach_ending(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    for _ in range(10):
+        response = _choose(client, page)
+        assert response.status_code == 200
+        if "结局" not in response.text:
+            response = _next_turn(client, response.text)
+            assert response.status_code == 200
+        page = response.text
+
+    assert "结局" in page
+    assert "重新体验" in page
+
+
+def _save_payload(client: TestClient) -> dict:
+    page = client.post("/game/start").text
+    return json.loads(_hidden(page, "save"))
+
+
+def test_save_rejects_wrong_field_type(client: TestClient) -> None:
+    payload = _save_payload(client)
+    payload["schema_version"] = "2"
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400
+    assert "存档" in response.text
+
+
+def test_save_rejects_nested_credential(client: TestClient) -> None:
+    payload = _save_payload(client)
+    payload["plugin_state"] = {"demo": {"nested": {"Api-Key": "sk-test"}}}
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400
+
+
+def test_save_rejects_credential_in_usage(client: TestClient) -> None:
+    payload = _save_payload(client)
+    payload["usage"] = {"api_key": 1}
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400
+
+
+def test_save_rejects_broken_node_structure(client: TestClient) -> None:
+    payload = _save_payload(client)
+    core = payload["game"]["fields"]["world"]["fields"]["core"]
+    core["fields"]["state_version"] = "0"
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400
+
+
+def test_save_rejects_missing_player_node(client: TestClient) -> None:
+    payload = _save_payload(client)
+    payload["game"]["fields"]["player"] = None
+    response = client.post("/game/next", data={"save": json.dumps(payload)})
+    assert response.status_code == 400

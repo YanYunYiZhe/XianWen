@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>仙闻 · 本年结算</title>
+  </head>
+  <body>
+    <header>
+      <h1>仙闻</h1>
+      <p>
+        第 {{ state.world.core.year }} 年 ｜ 修为 {{ state.player.cultivation }} ｜
+        所在 {{ location_name }}
+      </p>
+    </header>
+    <main>
+      <section>
+        <h2>本年结算</h2>
+        <p>{{ result_text }}</p>
+        <p>这段经历已收入事件簿。</p>
+      </section>
+      <form method="post" action="/game/next">
+        <input type="hidden" name="save" value="{{ save_json }}" />
+        <button type="submit">进入第 {{ state.world.core.year }} 年</button>
+      </form>
+    </main>
+  </body>
+</html>
