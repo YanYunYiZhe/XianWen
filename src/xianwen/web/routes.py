@@ -22,9 +22,6 @@ from xianwen.core import (
     GameEndedError,
     InvalidSeedTurnError,
     SeedTurnResult,
-    make_turn_rng,
-    prepare_turn,
-    start_new_game,
     submit_choice,
 )
 from xianwen.core.state.game_state import GameState
@@ -37,6 +34,7 @@ from xianwen.plugins import (
     read_person_panel,
 )
 from xianwen.plugins.people import PluginUI
+from xianwen.web.model import prepare_web_turn, start_web_game
 from xianwen.web.panel import PanelViewError, build_panel_view
 from xianwen.web.plugins import load_registry, navigation_entries
 from xianwen.web.save import (
@@ -89,8 +87,7 @@ def index(request: Request) -> HTMLResponse:
 @router.post("/game/start", response_class=HTMLResponse)
 def start_game(request: Request) -> HTMLResponse:
     """创建新游戏并准备第一回合。"""
-    state = start_new_game()
-    state = prepare_turn(state, make_turn_rng(state))
+    state = prepare_web_turn(start_web_game())
     # 开局以当前安装的插件作为本局锁定名单。
     return _render_turn(request, state, _plugin_meta(load_registry()))
 
@@ -152,7 +149,7 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
         return _render_ending(request, state)
 
     try:
-        state = prepare_turn(state, make_turn_rng(state))
+        state = prepare_web_turn(state)
     except GameEndedError:
         return _render_ending(request, state)
     return _render_turn(request, state, loaded.plugins)

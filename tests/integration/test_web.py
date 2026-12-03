@@ -8,18 +8,22 @@ import html
 import json
 import re
 import socket
+from dataclasses import asdict
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from xianwen.ai.mock import MockTurnGenerator
 from xianwen.core import (
+    BASE_SEEDS,
     make_turn_rng,
     prepare_turn,
     start_new_game,
     submit_choice,
 )
+from xianwen.web import model
 from xianwen.web.plugins import PLUGIN_ROOT_ENV
 from xianwen.web.save import SaveFormatError, dump_save, load_save
 
@@ -93,6 +97,7 @@ def test_choice_shows_result_then_next_turn(client: TestClient) -> None:
 def test_turn_runs_without_key_or_network(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("XIANWEN_MODEL_API_KEY", raising=False)
     connection_attempts: list[object] = []
 
     def reject_connection(_socket: socket.socket, address: object) -> int:
@@ -106,6 +111,64 @@ def test_turn_runs_without_key_or_network(
     response = _choose(client, page)
     assert response.status_code == 200
     assert not connection_attempts
+
+
+def test_web_model_restores_generated_content_and_keeps_budget(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+    mock = MockTurnGenerator()
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        assert request.headers["Authorization"] == "Bearer synthetic-key"
+        messages = json.loads(request.content)["messages"]
+        candidates = json.loads(messages[-1]["content"])["candidates"]
+        seed = next(seed for seed in BASE_SEEDS if seed.id == candidates[0]["seed_id"])
+        draft = mock.generate_content(seed)
+        assert draft is not None
+        content = {
+            **asdict(mock.generate_narrative((seed,))),
+            "content_draft": asdict(draft),
+        }
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"total_tokens": 60_000},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(content)},
+                    }
+                ],
+            },
+        )
+
+    monkeypatch.setenv("XIANWEN_MODEL_API_KEY", "synthetic-key")
+    monkeypatch.setattr(model, "_sessions", {})
+    with httpx.Client(transport=httpx.MockTransport(respond)) as model_client:
+        monkeypatch.setattr(model, "_client", model_client)
+        opened = client.post("/game/start")
+        assert opened.status_code == 200
+        assert "【模拟扩写】" in opened.text
+        save = _hidden(opened.text, "save")
+        assert "synthetic-key" not in save
+        generated = load_save(save).world.dynamic.generated_content
+        assert len(generated.events) == 1
+
+        resumed = client.post("/game/resume", data={"save": save})
+        assert resumed.status_code == 200
+        assert load_save(_hidden(resumed.text, "save")) == load_save(save)
+        settled = _choose(client, resumed.text)
+        assert settled.status_code == 200
+        next_page = _next_turn(client, settled.text)
+        assert next_page.status_code == 200
+        assert "【模拟扩写】" not in next_page.text
+        assert load_save(
+            _hidden(next_page.text, "save")
+        ).world.dynamic.generated_content == (generated)
+        assert calls == 1
 
 
 def test_locked_turn_is_not_redrawn(client: TestClient) -> None:

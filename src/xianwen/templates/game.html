@@ -64,6 +64,9 @@
     <article class="scene-card">
       <p class="tag">本年际遇</p>
       <p class="scene-text">{{ pending.scene_text }}</p>
+      {% if pending.seed_id in state.world.dynamic.generated_content.events | map(attribute="id") | list %}
+      <p class="muted">生成事件 · {{ pending.seed_id }}</p>
+      {% endif %}
     </article>
     <form method="post" action="/game/choice">
       <p class="prompt">此刻，你作何选择</p>
