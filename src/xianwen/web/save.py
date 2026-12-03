@@ -6,6 +6,8 @@
 
 import dataclasses
 import json
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -43,6 +45,18 @@ from xianwen.state_fields import is_credential_field
 
 SAVE_SCHEMA_VERSION = 2
 MAX_SAVE_DEPTH = 64
+PLUGIN_STATE_SCHEMA = 1
+
+_PLUGIN_ENTRY_KEYS = {"version", "api_version", "state_schema", "character_state"}
+
+
+@dataclass(frozen=True, slots=True)
+class PluginMeta:
+    """写档需要的插件安装信息；由 Web 从注册表装配。"""
+
+    version: str
+    api_version: str
+
 
 # 只允许还原这些不可变数据结构，防止存档构造任意对象。
 _ALLOWED_TYPES: tuple[type, ...] = (
@@ -192,23 +206,90 @@ def _validate_structure(state: GameState) -> None:
         raise SaveFormatError("pending 含非法选项")
 
 
-def _plugin_state_projection(state: GameState) -> dict[str, dict[str, Any]]:
-    """把插件私有状态投影成按插件 ID 分组的只读视图。"""
-    projection: dict[str, dict[str, Any]] = {}
+def _character_state(state: GameState, plugin_id: str) -> dict[str, dict[str, Any]]:
+    """把插件的扁平记录按人物 ID 分组，得到存档使用的嵌套结构。"""
+    grouped: dict[str, dict[str, Any]] = {}
     for record in state.world.dynamic.plugin_states:
-        projection.setdefault(record.plugin_id, {})[record.key] = record.value
-    return projection
+        if record.plugin_id != plugin_id:
+            continue
+        person_id, separator, field = record.key.rpartition(".")
+        if not separator or not person_id or not field:
+            raise SaveFormatError(f"插件记录键不合法：{record.key}")
+        grouped.setdefault(person_id, {})[field] = record.value
+    return grouped
 
 
-def build_save(state: GameState) -> SaveDocument:
-    """把完整核心状态包装成可保存的存档信封。"""
-    encoded = _encode(state)
+def _plugin_records(
+    plugin_state: Mapping[str, Mapping[str, Any]],
+) -> tuple[PluginStateRecord, ...]:
+    """校验嵌套插件状态并还原为核心使用的扁平记录。"""
+    records: list[PluginStateRecord] = []
+    for plugin_id, entry in plugin_state.items():
+        if not isinstance(plugin_id, str) or not plugin_id:
+            raise SaveFormatError("插件 ID 必须是非空字符串")
+        if not isinstance(entry, dict) or set(entry) != _PLUGIN_ENTRY_KEYS:
+            raise SaveFormatError(f"插件 {plugin_id} 的存档节点字段不匹配")
+        for key in ("version", "api_version"):
+            value = entry[key]
+            if not isinstance(value, str) or not value:
+                raise SaveFormatError(f"插件 {plugin_id} 的 {key} 必须是非空字符串")
+        schema = entry["state_schema"]
+        if not isinstance(schema, int) or isinstance(schema, bool) or schema < 1:
+            raise SaveFormatError(f"插件 {plugin_id} 的 state_schema 必须是正整数")
+        character_state = entry["character_state"]
+        if not isinstance(character_state, dict):
+            raise SaveFormatError(f"插件 {plugin_id} 的 character_state 必须是对象")
+        for person_id, fields in character_state.items():
+            if not isinstance(person_id, str) or not person_id:
+                raise SaveFormatError("人物 ID 必须是非空字符串")
+            if not isinstance(fields, dict):
+                raise SaveFormatError(f"人物 {person_id} 的进度必须是对象")
+            for field, value in fields.items():
+                if not isinstance(field, str) or not field:
+                    raise SaveFormatError("人物字段名必须是非空字符串")
+                if value is not None and not isinstance(value, (str, int, bool)):
+                    raise SaveFormatError(f"人物 {person_id} 的字段值不合法")
+                records.append(
+                    PluginStateRecord(plugin_id, f"{person_id}.{field}", value)
+                )
+    return tuple(records)
+
+
+def _without_plugin_states(state: GameState) -> GameState:
+    """插件进度只写进嵌套 plugin_state，避免在 game 里重复保存一份。"""
+    dynamic = replace(state.world.dynamic, plugin_states=())
+    world = replace(state.world, dynamic=dynamic)
+    return replace(state, world=world)
+
+
+def build_save(
+    state: GameState, plugins: Mapping[str, PluginMeta] | None = None
+) -> SaveDocument:
+    """把完整核心状态包装成可保存的存档信封。
+
+    plugin_state 的键就是本局锁定名单：传入的插件即使尚无进度也会写入条目。
+    """
+    plugin_state: dict[str, dict[str, Any]] = {}
+    plugin_versions: dict[str, str] = {}
+    for plugin_id, meta in (plugins or {}).items():
+        plugin_state[plugin_id] = {
+            "version": meta.version,
+            "api_version": meta.api_version,
+            "state_schema": PLUGIN_STATE_SCHEMA,
+            "character_state": _character_state(state, plugin_id),
+        }
+        plugin_versions[plugin_id] = meta.version
+    if not plugin_state and state.world.dynamic.plugin_states:
+        raise SaveFormatError("缺少插件安装信息，无法写入插件进度")
+
+    encoded = _encode(_without_plugin_states(state))
     if not isinstance(encoded, dict):
         raise SaveFormatError("根状态必须是对象")
     document = SaveDocument(
         schema_version=SAVE_SCHEMA_VERSION,
         game=encoded,
-        plugin_state=_plugin_state_projection(state),
+        plugin_state=plugin_state,
+        plugin_versions=plugin_versions,
     )
     _reject_credentials(document.model_dump())
     return document
@@ -224,12 +305,15 @@ def restore_state(save: SaveDocument) -> GameState:
         raise SaveFormatError("存档字段不合法") from exc
     if not isinstance(state, GameState):
         raise SaveFormatError("存档根节点必须是 GameState")
-    return state
+    records = _plugin_records(save.plugin_state)
+    dynamic = replace(state.world.dynamic, plugin_states=records)
+    world = replace(state.world, dynamic=dynamic)
+    return replace(state, world=world)
 
 
-def dump_save(state: GameState) -> str:
+def dump_save(state: GameState, plugins: Mapping[str, PluginMeta] | None = None) -> str:
     """序列化为 JSON 字符串，供页面隐藏字段或浏览器本地存储使用。"""
-    return build_save(state).model_dump_json()
+    return build_save(state, plugins).model_dump_json()
 
 
 def load_save(text: str) -> GameState:

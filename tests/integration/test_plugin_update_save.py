@@ -12,7 +12,9 @@ from xianwen.core import (
     submit_choice,
 )
 from xianwen.core.state.plugin_updates import InvalidPluginStateUpdateError
-from xianwen.web.save import SaveFormatError, dump_save, load_save
+from xianwen.web.save import PluginMeta, SaveFormatError, dump_save, load_save
+
+_PLUGIN_META = {"alan-example": PluginMeta("0.1.0", "2")}
 
 
 def test_plugin_update_survives_save_and_original_event_still_submits() -> None:
@@ -29,7 +31,7 @@ def test_plugin_update_survives_save_and_original_event_still_submits() -> None:
         ),
     )
 
-    restored = load_save(dump_save(changed))
+    restored = load_save(dump_save(changed, _PLUGIN_META))
 
     assert restored == changed
     assert restored.pending is not None
@@ -71,10 +73,10 @@ def test_credentials_rejected_by_commit_and_save(key: str) -> None:
         ),
     )
     with pytest.raises(SaveFormatError):
-        dump_save(unsafe)
+        dump_save(unsafe, _PLUGIN_META)
     import json
 
-    payload = json.loads(dump_save(state))
+    payload = json.loads(dump_save(state, _PLUGIN_META))
     payload["plugin_state"] = {"alan-example": {key: "sensitive-value"}}
     with pytest.raises(SaveFormatError):
         load_save(json.dumps(payload))

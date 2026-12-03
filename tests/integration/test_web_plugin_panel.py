@@ -1,6 +1,7 @@
 """Web 接入人物插件的集成测试：入口、面板查询与失败关闭。"""
 
 import html
+import json
 import re
 from pathlib import Path
 
@@ -91,6 +92,49 @@ def test_broken_save_returns_400(client: TestClient) -> None:
     response = client.post(
         "/game/panel",
         data={"save": "{", "plugin_id": "alan-example", "panel_id": "people"},
+    )
+
+    assert response.status_code == 400
+    assert "存档格式无效" in response.text
+
+
+def test_save_writes_nested_plugin_state(client: TestClient) -> None:
+    document = json.loads(_hidden(_start(client), "save"))
+
+    entry = document["plugin_state"]["alan-example"]
+    assert entry["version"] == "0.1.0"
+    assert entry["api_version"] == "2"
+    assert entry["state_schema"] == 1
+    assert entry["character_state"] == {}
+    assert document["plugin_versions"] == {"alan-example": "0.1.0"}
+
+
+def test_restore_recovers_plugin_progress(client: TestClient) -> None:
+    document = json.loads(_hidden(_start(client), "save"))
+    document["plugin_state"]["alan-example"]["character_state"] = {
+        "alan-example.alan": {"affinity": 3, "talked_year": 1}
+    }
+
+    resumed = client.post("/game/resume", data={"save": json.dumps(document)})
+    assert resumed.status_code == 200
+
+    panel = _open_panel(client, resumed.text, "alan-example", "people")
+    assert panel.status_code == 200
+    assert "3 / 5" in panel.text
+    assert "本年已交谈" in panel.text
+
+
+def test_invalid_nested_plugin_state_returns_400(client: TestClient) -> None:
+    document = json.loads(_hidden(_start(client), "save"))
+    document["plugin_state"]["alan-example"]["state_schema"] = "1"
+
+    response = client.post(
+        "/game/panel",
+        data={
+            "save": json.dumps(document),
+            "plugin_id": "alan-example",
+            "panel_id": "people",
+        },
     )
 
     assert response.status_code == 400

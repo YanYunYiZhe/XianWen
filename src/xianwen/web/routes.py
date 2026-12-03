@@ -28,7 +28,12 @@ from xianwen.plugins import PluginPanelError, SeedPluginRegistry, read_person_pa
 from xianwen.plugins.people import PluginUI
 from xianwen.web.panel import PanelViewError, build_panel_view
 from xianwen.web.plugins import load_registry, navigation_entries
-from xianwen.web.save import SaveFormatError, dump_save, load_save
+from xianwen.web.save import (
+    PluginMeta,
+    SaveFormatError,
+    dump_save,
+    load_save,
+)
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 
@@ -163,7 +168,7 @@ def show_panel(
         {
             "state": state,
             "view": view,
-            "save_json": dump_save(state),
+            "save_json": dump_save(state, _plugin_meta(registry)),
             "location_name": _location_name(state),
             "plugin_entries": navigation_entries(registry),
             "panel_error": None,
@@ -194,7 +199,7 @@ def _render_panel_error(
         {
             "state": state,
             "view": None,
-            "save_json": dump_save(state),
+            "save_json": dump_save(state, _plugin_meta(registry)),
             "location_name": _location_name(state),
             "plugin_entries": navigation_entries(registry),
             "panel_error": str(exc),
@@ -215,6 +220,7 @@ def _render_turn(
     pending = state.pending
     if pending is None:
         return _render_broken_save(request)
+    registry = load_registry()
     return templates.TemplateResponse(
         request,
         "game.html",
@@ -222,8 +228,8 @@ def _render_turn(
             "state": state,
             "pending": pending,
             "location_name": _location_name(state),
-            "save_json": dump_save(state),
-            "plugin_entries": navigation_entries(load_registry()),
+            "save_json": dump_save(state, _plugin_meta(registry)),
+            "plugin_entries": navigation_entries(registry),
             "error": error,
         },
         status_code=status_code,
@@ -235,14 +241,15 @@ def _render_result(request: Request, result: SeedTurnResult) -> HTMLResponse:
     state = result.state
     if state.ended:
         return _render_ending(request, state)
+    registry = load_registry()
     return templates.TemplateResponse(
         request,
         "result.html",
         {
             "state": state,
             "location_name": _location_name(state),
-            "save_json": dump_save(state),
-            "plugin_entries": navigation_entries(load_registry()),
+            "save_json": dump_save(state, _plugin_meta(registry)),
+            "plugin_entries": navigation_entries(registry),
             "result_text": result.result_text,
             "event_id": result.event_id,
             "choice_id": result.choice_id,
@@ -275,6 +282,14 @@ def _render_broken_save(request: Request) -> HTMLResponse:
         {"error": "存档格式无效，请重新开始游戏。"},
         status_code=400,
     )
+
+
+def _plugin_meta(registry: SeedPluginRegistry) -> dict[str, PluginMeta]:
+    """把当前启用的插件装配成写档所需的安装信息。"""
+    return {
+        plugin.id: PluginMeta(plugin.version, plugin.api_version)
+        for plugin in registry.plugins
+    }
 
 
 def _location_name(state: GameState) -> str:
