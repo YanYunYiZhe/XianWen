@@ -1,9 +1,11 @@
 {# 通用插件面板：只读取 PanelView，不接触插件原始字段与 HTML。 #}
-<section class="panel" data-plugin="{{ view.plugin_id }}" data-panel="{{ view.panel_id }}">
+<section class="panel" data-plugin="{{ view.plugin_id }}" data-panel="{{ view.panel_id }}"
+         data-expected="{{ view.state_version }}">
   <header class="panel-head">
     <h2>{{ view.title }}</h2>
     <span class="panel-version">第 {{ view.state_version }} 版</span>
   </header>
+  <p class="panel-message" hidden></p>
 
   {% if view.items %}
   <ul class="panel-list">
@@ -15,7 +17,7 @@
       {% if item.values %}
       <dl class="panel-metrics">
         {% for value in item.values %}
-        <div class="metric">
+        <div class="metric" data-key="{{ value.key }}" data-kind="{{ value.kind }}">
           <dt class="metric-label">{{ value.label }}</dt>
           <dd class="metric-value">
             {% if value.kind == "meter" %}
