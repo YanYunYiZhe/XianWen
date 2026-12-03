@@ -1,10 +1,15 @@
-"""校验人物行动请求，计算交给核心一次提交的私有状态变更。"""
+"""校验、提交人物行动并投影提交后的面板。"""
 
 from dataclasses import dataclass
 from typing import Literal
 
-from xianwen.core.state.game_state import GameState
-from xianwen.core.state.world_state import PluginStateRecord
+from xianwen.core import (
+    GameState,
+    InvalidPluginStateUpdateError,
+    PluginStateRecord,
+    StateVersionConflictError,
+    commit_plugin_updates,
+)
 from xianwen.plugins.models import SeedPluginRegistry
 from xianwen.plugins.people import (
     Declaration,
@@ -16,10 +21,13 @@ from xianwen.plugins.people import (
 )
 from xianwen.plugins.person_panel import (
     action_unavailable_reason,
+    read_person_panel,
     read_person_state,
     require_person_panel,
     stored_person_state,
 )
+
+_STALE_VERSION_MESSAGE = "游戏状态已更新，请重新打开人物面板。"
 
 
 class PersonActionRequest(Declaration):
@@ -61,6 +69,15 @@ class PersonActionPlan:
     result_text: str
 
 
+@dataclass(frozen=True, slots=True)
+class PersonActionResult:
+    """同一份核心提交快照及其公开面板。"""
+
+    state: GameState
+    view: dict[str, object]
+    result_text: str
+
+
 def prepare_person_action(
     registry: SeedPluginRegistry, state: GameState, request: PersonActionRequest
 ) -> PersonActionPlan:
@@ -70,7 +87,7 @@ def prepare_person_action(
     )
     version = state.world.core.state_version
     if request.expected_version != version:
-        raise PluginActionError("stale_version", "游戏状态已更新，请重新打开人物面板。")
+        raise PluginActionError("stale_version", _STALE_VERSION_MESSAGE)
     if state.ended:
         raise PluginActionError("game_ended", "本局已结束。")
 
@@ -111,3 +128,24 @@ def prepare_person_action(
         for key, value in changes.items()
     )
     return PersonActionPlan(request.plugin_id, version, updates, action.result_text)
+
+
+def execute_person_action(
+    registry: SeedPluginRegistry, state: GameState, request: PersonActionRequest
+) -> PersonActionResult:
+    """执行行动并返回候选新状态；宿主成功保存后才可接纳该状态。"""
+    plan = prepare_person_action(registry, state, request)
+    try:
+        updated = commit_plugin_updates(
+            state,
+            plugin_id=plan.plugin_id,
+            expected_version=plan.expected_version,
+            updates=plan.updates,
+        )
+    except StateVersionConflictError as exc:
+        raise PluginActionError("stale_version", _STALE_VERSION_MESSAGE) from exc
+    except InvalidPluginStateUpdateError as exc:
+        raise PluginActionError("action_failed", "无法提交人物行动。") from exc
+
+    view = read_person_panel(registry, updated, request.plugin_id, request.panel_id)
+    return PersonActionResult(state=updated, view=view, result_text=plan.result_text)
