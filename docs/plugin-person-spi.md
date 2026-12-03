@@ -2,7 +2,7 @@
 
 B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D 实现通用渲染与存档。本文定义首轮交谈的契约。v2 加载器已支持人物声明，Web 可以调用宿主面板查询。HTTP 路由、行动写入和新版读档仍待联调。
 
-[阿岚 JSON 样例](examples/alan-plugin-spi.json) 包含声明、面板、行动请求、响应业务字段及存档片段。D 可以用 `ui` 与 `panel_before` 渲染首屏。`talk_success` 用于面板和表单的测试，完整 HTTP 响应另含 Web 生成的 `save` 字段。
+[阿岚 JSON 样例](examples/alan-plugin-spi.json) 包含声明、面板、行动请求、响应业务字段及存档片段。D 可以用 `ui` 与 `panel_before` 渲染首屏。`talk_success` 用于面板和表单的测试，完整 HTTP 响应另含 Web 生成的 `save` 字段。`annual_form_after_talk.expected_version` 演示 D 应替换的年度表单版本，`http_status_examples` 给出常见示例响应的 HTTP 状态。
 
 ## 1. 插件作者提供的文件
 
@@ -22,7 +22,7 @@ C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。�
 
 `target_ids` 限定行动对象。`at_target_location` 比较权威快照的 `player.location_id` 与该人物已登记的 `location_id`。移动由核心结算，面板查询和行动提交都重新读取移动后的地点。`state_year_ne` 比较目标人物的 `talked_year` 和核心年份，`state_int_lt` 检查整数状态低于阈值。按声明顺序短路，面板禁用的 `reason` 与行动失败的 `message` 都来自首条未满足条件。阿岚的顺序是地点、本年是否已交谈、好感是否已满。
 
-`increment_int` 增加目标人物的好感，`set_current_year` 将 `talked_year` 写成当前年份。初值 `talked_year = 0` 表示未交谈。B 依据声明计算变更，两项一起提交。首版 `result_text` 是固定纯文本，花括号按普通字符展示。任务奖励由核心校验并应用；任务阶段、一次性领奖和关系阈值触发候选事件属于第二轮，结局变化需另行确认核心边界。
+`increment_int` 增加目标人物的好感，`set_current_year` 将 `talked_year` 写成当前年份。初值 `talked_year = 0` 表示未交谈。B 依据声明计算变更，两项一起提交。年份字段由 `state_year_ne` 或 `set_current_year` 标识。同一个字段不能既作为年份，又作为可累加数值或公开的好感字段；加载时拒绝这种声明。首版 `result_text` 是固定纯文本，花括号按普通字符展示。任务奖励由核心校验并应用；任务阶段、一次性领奖和关系阈值触发候选事件属于第二轮，结局变化需另行确认核心边界。
 
 ## 2. 宿主查询与 HTTP 接口
 
@@ -42,16 +42,22 @@ panel = read_person_panel(registry, state, "alan-example", "people")
 
 人物私有进度由 `PluginStateRecord(plugin_id, key, value)` 提供，`key` 是 `<人物 ID>.<字段>`，例如 `alan-example.alan.talked_year`。缺少记录时使用声明初值。已有记录的类型无效时返回 `action_failed`。
 
+### 宿主校验交谈
+
+宿主用 `PersonActionRequest.model_validate(payload)` 解析 JSON，字段缺失、额外或类型错误交由 Web 映射为 `invalid_request`。调用 `prepare_person_action(registry, state, request)` 复核同一局的当前快照。交谈与面板共用状态解析、目标、地点和条件顺序。
+
+函数返回 `PersonActionPlan(plugin_id, expected_version, updates, result_text)`。`expected_version` 只表示提交前的快照版本，`updates` 是当前插件要提交的 `PluginStateRecord` 元组。阿岚的交谈计划同时包含好感及本年交谈记录，只有 A 的原子入口提交成功后，D 才能返回成功结果并更新存档。函数失败抛出 `PluginActionError` 或 `PluginPanelError`，`GameState` 保持原样。计划可在同一旧快照上重复计算，防止同版本重复生效由实际提交时的版本比较保证。
+
 ### HTTP 对接目标
 
 面板和行动都通过宿主当前局上下文定位权威快照。D 在新建或继续游戏时绑定当前局，GET 不在 URL 传存档。版本检查、年度选择和插件行动使用同一份当前状态；浏览器提交的旧快照不得覆盖已提交结果。这个运行时接入属于 B2/D 联调。
 
 - `GET /game/plugins/{plugin_id}/panels/{panel_id}` 返回 `200` 和面板。面板固定包含 `plugin_id`、`panel_id`、`state_version` 和声明的列表键。详情直接渲染该列表中已选人物，不另按 `target_id` 请求。B 只返回人物 `id`、声明引用且允许公开的显示字段和行动状态；`talked_year` 等私有字段不进入 view。要展示地点可用公开的 `subtitle`，或由宿主解析地点名称后作为声明的 `text` 字段返回，UI 无需解析 `location_id`。`actions` 按行动 ID 索引，`enabled` 为真时 `reason` 为 `null`。
 - `POST /game/plugins/actions` 接收 JSON，其中 `plugin_id`、`panel_id`、`action_id`、`target_id`、`expected_version` 均必填。`expected_version` 来自面板的 `state_version`。B 校验本局启用、版本、面板与行动绑定、目标和条件。
-- POST 成功返回 `200` 和 `ok: true`、`message`、`state_version`、`prepared_version`、`view`、`save`。`view` 与 GET 的面板同构。`prepared_version` 为当前锁定事件版本，无锁定事件时为 `null`。`save` 是 D 从同一已提交快照生成的完整新版存档 JSON 字符串，直接替换现有年度表单的 `save` 值，并用作浏览器存档。
-- GET 和 POST 失败都返回 JSON `{"ok": false, "code": "...", "message": "..."}`。`plugin_unavailable` 的响应可附 `reason`，取 `not_enabled`、`missing`、`incompatible` 或 `runtime_error`；本局未启用、目录缺失或不兼容时分别报告对应原因，运行故障按下述 `503` 处理。本次失败不提交新状态。`stale_version` 时重新查询面板和当前年度表单，由玩家决定是否再提交。
+- POST 成功返回 `200` 和 `ok: true`、`message`、`state_version`、`prepared_version`、`view`、`save`。`state_version` 取核心返回的 `GameState.world.core.state_version`，`prepared_version` 取同一快照的 `pending.prepared_version`，无锁定事件时为 `null`。`view` 用该快照投影，与 GET 面板同构，前端直接使用 POST 返回的面板即可。`save` 是同一快照生成的完整存档 JSON 字符串，用于更新年度表单和浏览器存档。宿主须先成功生成响应及存档，再以同一局的串行提交边界接纳新快照。
+- GET 和 POST 失败都返回 JSON `{"ok": false, "code": "...", "message": "..."}`。`plugin_unavailable` 的响应可附 `reason`，取 `not_enabled`、`missing` 或 `incompatible`，分别表示本局未启用、目录缺失或不兼容。运行故障由 `action_failed` 返回，可附 `runtime_error`。本次失败不提交新状态。`stale_version` 时重新查询面板和当前年度表单，由玩家决定是否再提交。
 
-HTTP 状态与错误码对应如下。
+HTTP 状态与错误码沿用已合入的 B1 契约。失败时使用下列状态与统一 JSON 错误信封。
 
 - `400` `invalid_request`，请求缺少必填字段、类型错误或 JSON 无法解析。
 - `404` `game_not_found`、`plugin_unavailable`、`invalid_panel`、`invalid_action`、`invalid_target`。不可用插件与未知面板使用不同错误码。
@@ -70,7 +76,7 @@ A/B 已确认复用核心 `CoreWorldState.state_version` 作为唯一的并发�
 
 新游戏的勾选只作用于新局，开局即锁定名单。读档以存档名单为准，当前勾选或静态默认配置不会改变它。`plugin_state` 的键就是本局锁定名单，包括已启用但尚无进度的插件。显式空对象代表本局无插件。
 
-`plugin_state[plugin_id]` 固定包含 `version`（安装包版本）、`api_version`（插件接口代际）、`state_schema`（插件私有进度结构版本）和 `character_state`（以人物 ID 为键的私有进度）。`plugin_versions` 保留为 Web 信封的兼容字段，写档时由 `plugin_state` 映射成 `{plugin_id: version}`。读档使用 `plugin_state`，兼容字段不得覆盖版本或补回启用项。既有两张空映射按无插件恢复。
+`plugin_state[plugin_id]` 固定包含 `version`（安装包版本）、`api_version`（插件接口代际）、`state_schema`（插件私有进度结构版本）和 `character_state`（以人物 ID 为键的私有进度）。Web 读写使用这套嵌套格式，扁平 `PluginStateRecord` 只用于运行时。`plugin_versions` 保留为 Web 信封的兼容字段，写档时由 `plugin_state` 映射成 `{plugin_id: version}`。读档使用 `plugin_state`，兼容字段不得覆盖版本或补回启用项。既有两张空映射按无插件恢复。
 
 B3 按存档中的插件 ID 找到当前安装包，按以下规则恢复。
 
@@ -88,7 +94,13 @@ B3 按存档中的插件 ID 找到当前安装包，按以下规则恢复。
 - **读档**：B3 按条目校验已安装插件的 `api_version` 和 `state_schema`；需要迁移时先迁移，再按声明校验人物、字段和值。通过后 D3 拼接 `<人物 ID>.<字段>` 还原记录，替换该插件在核心快照中的记录；该插件不可用时保留原存档条目，仅已通过校验的插件能提供面板和行动。
 - **来源**：存档的嵌套 `plugin_state` 是恢复插件进度的输入；旧的扁平投影与 `plugin_versions` 不再作为独立来源。读档得到的核心快照用于面板查询，下一次写档再从提交后的快照投影。
 
-## 4. 第一轮联调验收
+## 4. 联调分工
+
+1. A 提供核心提交入口。B 传插件 ID、预期核心版本和键值变更；核心校验命名空间和版本，保留其他键，一次提交并同步原年度事件版本。交谈的变更没有核心奖励，C2 的奖励再走受限效果。
+2. B 将行动计划接入核心提交入口，D 的 POST 路由调用 B 的执行入口。Web 使用同一错误信封。请求校验失败转 `invalid_request`，`PluginActionError` 和 `PluginPanelError` 都从异常读取 `code` 和消息，只有异常提供 `reason` 时附加该字段，再用第 2 节映射 HTTP 状态。前置检查的结束、目标无效等使用宿主文案，声明条件失败使用声明文案。
+3. D 按第 3 节接存档和继续游戏，C 共同验收重放、并发与刷新恢复，首轮通过后再联调任务状态与奖励。
+
+## 5. 第一轮联调验收
 
 1. 第二年在青石村口打开阿岚面板，看到好感 `2/5` 和可用的交谈按钮。启用列表为空或插件不兼容时隐藏入口，直接请求面板返回规定错误。
 2. 交谈后看到好感 `3/5`、按钮禁用及原因。同版本重复提交和旧版本重放均无法多加好感。按返回的版本及存档继续提交原年度选项，核心成功结算。

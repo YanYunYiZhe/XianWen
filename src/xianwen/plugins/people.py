@@ -206,6 +206,30 @@ def _validate_people(
                 plugin_id, f"unknown state field in action: {action.id}"
             )
 
+    year_fields = {
+        condition.key
+        for action in people.actions
+        for condition in action.conditions
+        if isinstance(condition, DifferentYear)
+    }
+    year_fields.update(
+        update.key
+        for action in people.actions
+        for update in action.updates
+        if isinstance(update, SetYear)
+    )
+    counter_fields = PUBLIC_INT_FIELDS | {
+        update.key
+        for action in people.actions
+        for update in action.updates
+        if isinstance(update, Increment)
+    }
+    conflicts = sorted(year_fields & counter_fields)
+    if conflicts:
+        raise PluginLoadError(
+            plugin_id, f"year fields cannot be counters: {', '.join(conflicts)}"
+        )
+
 
 def _validate_panel(ui: PluginUI, people: People, plugin_id: str) -> None:
     panel = ui.panel
