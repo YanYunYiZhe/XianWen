@@ -8,6 +8,7 @@ import html
 import json
 import re
 import socket
+from pathlib import Path
 
 import httpx
 import pytest
@@ -19,7 +20,10 @@ from xianwen.core import (
     start_new_game,
     submit_choice,
 )
+from xianwen.web.plugins import PLUGIN_ROOT_ENV
 from xianwen.web.save import SaveFormatError, dump_save, load_save
+
+_PLUGIN_FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "plugins"
 
 _HIDDEN_FIELD = r'name="{name}"\s+value="([^"]+)"'
 
@@ -148,7 +152,7 @@ def test_save_round_trip_and_fields() -> None:
     assert load_save(dump_save(state)) == state
 
     payload = json.loads(dump_save(state))
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 3
     assert set(payload) == {
         "schema_version",
         "game",
@@ -177,6 +181,12 @@ def test_save_rejects_unknown_type_and_version() -> None:
     with pytest.raises(SaveFormatError):
         load_save(json.dumps(payload))
 
+    # 旧扁平 plugin_state 同样是 v2，升版后统一拒绝，不做静默迁移。
+    payload = json.loads(dump_save(_start_state()))
+    payload["schema_version"] = 2
+    with pytest.raises(SaveFormatError, match="不支持的存档版本"):
+        load_save(json.dumps(payload))
+
 
 def test_ten_turns_reach_ending(client: TestClient) -> None:
     page = client.post("/game/start").text
@@ -199,7 +209,7 @@ def _save_payload(client: TestClient) -> dict:
 
 def test_save_rejects_wrong_field_type(client: TestClient) -> None:
     payload = _save_payload(client)
-    payload["schema_version"] = "2"
+    payload["schema_version"] = "3"
     response = client.post("/game/next", data={"save": json.dumps(payload)})
     assert response.status_code == 400
     assert "存档" in response.text
@@ -315,3 +325,34 @@ def test_chronicle_lists_choice_and_year_filter(client: TestClient) -> None:
     assert "第 1 年 · 回合 1" in result
     assert 'data-year="1"' in result
     assert 'id="chronicle-year"' in result
+
+
+def test_resume_preserves_locked_plugin_list(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(_PLUGIN_FIXTURE_ROOT))
+    page = client.post("/game/start").text
+    save = _hidden(page, "save")
+
+    # 插件目录消失后继续游戏：名单与条目由存档决定，不被空注册表清掉。
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(tmp_path))
+    resumed = client.post("/game/resume", data={"save": save})
+    assert resumed.status_code == 200
+    payload = json.loads(_hidden(resumed.text, "save"))
+    assert set(payload["plugin_state"]) == {"alan-example"}
+
+
+def test_resume_does_not_refill_empty_plugin_list(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(tmp_path))
+    page = client.post("/game/start").text
+    save = _hidden(page, "save")
+    assert json.loads(save)["plugin_state"] == {}
+
+    # 之后安装插件并继续游戏，空名单也不能被当前注册表重新填入。
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(_PLUGIN_FIXTURE_ROOT))
+    resumed = client.post("/game/resume", data={"save": save})
+    assert resumed.status_code == 200
+    payload = json.loads(_hidden(resumed.text, "save"))
+    assert payload["plugin_state"] == {}

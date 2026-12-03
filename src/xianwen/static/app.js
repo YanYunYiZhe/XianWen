@@ -1,5 +1,5 @@
 const SAVE_KEY = "xianwen.save";
-const SAVE_SCHEMA_VERSION = 2;
+const SAVE_SCHEMA_VERSION = 3;
 
 function readSave() {
   try {
