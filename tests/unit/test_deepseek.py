@@ -16,6 +16,7 @@ from xianwen.core import (
     start_new_game,
     submit_choice,
 )
+from xianwen.web.save import dump_save, load_save
 
 
 @pytest.mark.parametrize("mode", ["success", "timeout", "invalid", "unauthorized"])
@@ -132,3 +133,84 @@ def test_call_budget_counts_failed_drafts_and_stops_requests() -> None:
 
     assert len(requests) == generator.calls == generator.tokens == 25
     assert generator.budget_exhausted
+
+
+@pytest.mark.parametrize("mode", ["valid", "malformed", "rejected"])
+def test_content_proposal_shares_the_narrative_request(mode: str) -> None:
+    seed = BASE_SEEDS[0]
+    mock = MockTurnGenerator()
+    narrative = mock.generate_narrative((seed,))
+    draft = mock.generate_content(seed)
+    assert draft is not None
+    content = asdict(draft)
+    content["events"][0]["location_id"] = None
+    if mode == "malformed":
+        content["locations"] = "invalid"
+    elif mode == "rejected":
+        content["events"][0]["location_id"] = "unknown.location"
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"total_tokens": 512},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": json.dumps(
+                                {**asdict(narrative), "content_draft": content}
+                            )
+                        },
+                    }
+                ],
+            },
+        )
+
+    started = start_new_game()
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        generator = DeepSeekTurnGenerator(client, "test-key")
+        prepared = prepare_turn(started, Random(0), (seed,), generator)
+        assert generator.generate_content(seed) is None
+        assert prepare_turn(prepared, Random(1), (seed,), generator) is prepared
+
+    assert generator.calls == 1
+    assert generator.tokens == 512
+    assert prepared.pending is not None
+    assert prepared.pending.scene_text == narrative.scene_text
+    if mode == "valid":
+        generated = prepared.world.dynamic.generated_content
+        assert len(generated.locations) == 1
+        assert len(generated.characters) == 1
+        assert len(generated.events) == 1
+        assert generated.locations[0].id != draft.locations[0].local_id
+        assert generated.characters[0].id != draft.characters[0].local_id
+        assert generated.events[0].id != draft.events[0].local_id
+        assert generated.events[0].source_seed_id == seed.id
+        first = submit_choice(
+            prepared,
+            seed.id,
+            prepared.pending.choices[0].choice_id,
+            prepared.pending.prepared_version,
+            seeds=(seed,),
+        ).state
+        restored = load_save(dump_save(first))
+        assert restored == first
+
+        # Use only the restored generated event to make selection deterministic.
+        next_turn = prepare_turn(restored, Random(0), seeds=())
+        assert next_turn.pending is not None
+        assert next_turn.pending.seed_id == generated.events[0].id
+        choice = next_turn.pending.choices[0]
+        settled = submit_choice(
+            next_turn,
+            next_turn.pending.seed_id,
+            choice.choice_id,
+            next_turn.pending.prepared_version,
+            seeds=(),
+        ).state
+        assert settled.chronicle[-1].event_id == generated.events[0].id
+        assert settled.chronicle[-1].choice_id == choice.choice_id
+        assert settled.player.cultivation == restored.player.cultivation + 1
+    else:
+        assert prepared.world == started.world
