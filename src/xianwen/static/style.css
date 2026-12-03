@@ -753,3 +753,16 @@ blockquote {
   margin: 14px 0 0;
   color: var(--ink-soft);
 }
+
+.panel-message {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--gold);
+  background: rgba(196, 163, 90, 0.08);
+  font-size: 14px;
+}
+
+.panel-message.is-error {
+  border-left-color: #a33;
+  color: #8c2f2f;
+}

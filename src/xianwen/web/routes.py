@@ -4,13 +4,16 @@
 新流程：start_new_game → prepare_turn → submit_choice → prepare_turn。
 """
 
+import dataclasses
+import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 
 from xianwen.core import (
     BASE_LOCATIONS,
@@ -25,7 +28,14 @@ from xianwen.core import (
     submit_choice,
 )
 from xianwen.core.state.game_state import GameState
-from xianwen.plugins import PluginPanelError, SeedPluginRegistry, read_person_panel
+from xianwen.plugins import (
+    PersonActionRequest,
+    PluginActionError,
+    PluginPanelError,
+    SeedPluginRegistry,
+    execute_person_action,
+    read_person_panel,
+)
 from xianwen.plugins.people import PluginUI
 from xianwen.web.panel import PanelViewError, build_panel_view
 from xianwen.web.plugins import load_registry, navigation_entries
@@ -54,6 +64,19 @@ _PANEL_REASONS = {
     "missing": "插件目录缺失，已跳过。",
     "incompatible": "插件版本不兼容，已跳过。",
     "runtime_error": "插件运行时出错。",
+}
+
+_ACTION_STATUS = {
+    "invalid_request": 400,
+    "invalid_save": 400,
+    "plugin_unavailable": 404,
+    "invalid_panel": 404,
+    "invalid_action": 404,
+    "invalid_target": 404,
+    "stale_version": 409,
+    "condition_not_met": 409,
+    "game_ended": 409,
+    "action_failed": 503,
 }
 
 
@@ -183,6 +206,83 @@ def show_panel(
             "plugin_entries": navigation_entries(registry),
             "panel_error": None,
         },
+    )
+
+
+@router.post("/game/plugins/actions")
+async def person_action(request: Request) -> JSONResponse:
+    """提交人物行动：校验、原子提交、返回新面板与新存档。
+
+    请求体是 JSON：`{"save": "<存档字符串>", "request": {...}}`。
+    任何失败都不提交新状态，按统一错误信封返回。
+    """
+    try:
+        payload: Any = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return _action_error("invalid_request", "请求不是合法 JSON。", 400)
+    if not isinstance(payload, dict):
+        return _action_error("invalid_request", "请求必须是 JSON 对象。", 400)
+
+    save_text = payload.get("save")
+    body = payload.get("request")
+    if not isinstance(save_text, str) or not isinstance(body, dict):
+        return _action_error("invalid_request", "请求缺少存档或行动字段。", 400)
+    try:
+        action_request = PersonActionRequest.model_validate(body)
+    except (ValidationError, TypeError, ValueError):
+        return _action_error("invalid_request", "行动请求字段不合法。", 400)
+
+    try:
+        loaded = load_save_document(save_text)
+    except SaveFormatError:
+        return _action_error("invalid_save", "存档格式无效，请重新打开页面。", 400)
+    state = loaded.state
+
+    registry = load_registry()
+    try:
+        result = execute_person_action(registry, state, action_request)
+    except (PluginActionError, PluginPanelError) as exc:
+        return _action_failure(exc)
+    updated = result.state
+
+    try:
+        declaration = _find_ui(registry, action_request.plugin_id)
+        view = build_panel_view(declaration.model_dump(), result.view)
+    except PluginPanelError as exc:
+        return _action_failure(exc)
+    except PanelViewError:
+        return _action_error("action_failed", "面板数据无效，请联系插件作者。", 503)
+
+    pending = updated.pending
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": result.result_text,
+            "state_version": updated.world.core.state_version,
+            "prepared_version": None if pending is None else pending.prepared_version,
+            "view": dataclasses.asdict(view),
+            "save": dump_save(updated, loaded.plugins),
+        }
+    )
+
+
+def _action_failure(exc: PluginActionError | PluginPanelError) -> JSONResponse:
+    """把插件异常映射成统一错误信封与 HTTP 状态。"""
+    code = exc.code
+    status_code = _ACTION_STATUS.get(code, 400)
+    extra: dict[str, Any] = {}
+    reason = getattr(exc, "reason", None)
+    if reason:
+        extra["reason"] = reason
+    return _action_error(code, str(exc), status_code, **extra)
+
+
+def _action_error(
+    code: str, message: str, status_code: int, **extra: Any
+) -> JSONResponse:
+    return JSONResponse(
+        {"ok": False, "code": code, "message": message, **extra},
+        status_code=status_code,
     )
 
 

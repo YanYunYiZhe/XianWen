@@ -70,6 +70,18 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  // 页面上有多个 .panel，只有人物面板带 data-plugin 属性。
+  const panel = document.querySelector(".panel[data-plugin]");
+  if (panel) {
+    panel.addEventListener("click", (event) => {
+      const button = event.target.closest("button.panel-action");
+      if (!button || button.disabled) {
+        return;
+      }
+      submitPanelAction(panel, button);
+    });
+  }
+
   const chronicleDialog = document.getElementById("chronicle-dialog");
   const chronicleOpen = document.getElementById("chronicle-open");
   const chronicleClose = document.getElementById("chronicle-close");
@@ -95,3 +107,112 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 });
+
+async function submitPanelAction(panel, button) {
+  const saveHolder = document.getElementById("save-data");
+  const payload = {
+    save: saveHolder ? saveHolder.value : "",
+    request: {
+      plugin_id: panel.dataset.plugin,
+      panel_id: panel.dataset.panel,
+      action_id: button.dataset.action,
+      target_id: button.dataset.target,
+      expected_version: Number(panel.dataset.expected || "0"),
+    },
+  };
+
+  button.disabled = true;
+  try {
+    const response = await fetch("/game/plugins/actions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!data || data.ok !== true) {
+      showPanelMessage(panel, (data && data.message) || "行动失败，请稍后再试。", true);
+      button.disabled = false;
+      return;
+    }
+    applyPanelView(panel, data.view);
+    showPanelMessage(panel, data.message || "", false);
+    persistSave(data.save);
+  } catch (error) {
+    showPanelMessage(panel, "网络异常，行动未提交。", true);
+    button.disabled = false;
+  }
+}
+
+function applyPanelView(panel, view) {
+  if (!view) {
+    return;
+  }
+  panel.dataset.expected = String(view.state_version);
+  const version = panel.querySelector(".panel-version");
+  if (version) {
+    version.textContent = "第 " + view.state_version + " 版";
+  }
+  (view.items || []).forEach((item) => {
+    const node = panel.querySelector('[data-id="' + item.id + '"]');
+    if (!node) {
+      return;
+    }
+    (item.values || []).forEach((value) => {
+      const metric = node.querySelector('.metric[data-key="' + value.key + '"]');
+      if (!metric) {
+        return;
+      }
+      const text = metric.querySelector(".metric-text");
+      if (value.kind === "meter") {
+        const fill = metric.querySelector(".metric-fill");
+        const bar = metric.querySelector(".metric-bar");
+        if (fill) {
+          fill.style.width = value.percent + "%";
+        }
+        if (bar) {
+          bar.setAttribute("aria-valuenow", String(value.value));
+        }
+        if (text) {
+          text.textContent = value.value + " / " + value.maximum;
+        }
+      } else if (text) {
+        text.textContent = value.text;
+      }
+    });
+    (item.buttons || []).forEach((button) => {
+      const node2 = node.querySelector('button[data-action="' + button.id + '"]');
+      if (!node2) {
+        return;
+      }
+      node2.disabled = !button.enabled;
+      node2.title = button.reason || "";
+      node2.textContent = button.enabled
+        ? button.label
+        : button.label + "（" + button.reason + "）";
+    });
+  });
+}
+
+function showPanelMessage(panel, message, isError) {
+  const holder = panel.querySelector(".panel-message");
+  if (!holder) {
+    return;
+  }
+  holder.textContent = message;
+  holder.hidden = message === "";
+  holder.classList.toggle("is-error", isError);
+}
+
+function persistSave(value) {
+  if (typeof value !== "string" || value === "") {
+    return;
+  }
+  const holder = document.getElementById("save-data");
+  if (holder) {
+    holder.value = value;
+  }
+  document.querySelectorAll('input[name="save"]').forEach((input) => {
+    input.value = value;
+  });
+  writeSave(value);
+}
