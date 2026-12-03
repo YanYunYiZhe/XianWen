@@ -50,11 +50,12 @@ def test_plugin_event_registered_when_enabled() -> None:
     """§6.4-1: 启用插件后，注册表中出现插件事件。"""
     registry = load_seed_plugins(PLUGIN_DIR.parent)
 
-    assert [plugin.id for plugin in registry.plugins] == ["official-example"]
-    assert registry.plugins[0].api_version == "2"
-    assert registry.errors == ()
-    seed = registry.events[0]
-    assert seed.id == "official-example.meet_traveler"
+    # 多插件共存时（例如 plugins/ 同时放入 alan-example），只按 ID 断言目标插件，
+    # 不假设目录内只有 official-example，也不依赖扫描顺序。
+    target = next(p for p in registry.plugins if p.id == "official-example")
+    assert target.api_version == "2"
+    assert not [e for e in registry.errors if e.plugin_id == "official-example"]
+    seed = next(e for e in registry.events if e.id == "official-example.meet_traveler")
     assert seed.source_plugin_id == "official-example"
     assert [choice.id for choice in seed.choices] == ["talk", "leave"]
     assert seed.choices[0].effects[0].amount == 1
@@ -72,7 +73,8 @@ def test_plugin_event_excluded_when_disabled() -> None:
     assert empty_registry.plugins == ()
     assert empty_registry.events == ()
     assert empty_registry.errors == ()
-    assert empty_registry.disabled == ("official-example",)
+    # 空名单会禁用目录内全部插件；只断言目标插件在禁用集合中，不假设元组唯一。
+    assert "official-example" in empty_registry.disabled
     assert empty_registry.missing == ()
 
     # 显式只启用 official-example：正常加载，disabled/missing 均为空。
@@ -84,7 +86,9 @@ def test_plugin_event_excluded_when_disabled() -> None:
     assert [event.id for event in enabled_registry.events] == [
         "official-example.meet_traveler"
     ]
-    assert enabled_registry.disabled == ()
+    # 显式启用 official-example：它不在禁用名单；其他未启用插件（如 alan-example）
+    # 可能出现在 disabled 中，因此只断言目标插件未被禁用，不要求 disabled 为空。
+    assert "official-example" not in enabled_registry.disabled
     assert enabled_registry.missing == ()
 
     # 名单含不存在的插件 id：真实插件照常加载，未知 id 进 missing（排序）。
@@ -96,7 +100,9 @@ def test_plugin_event_excluded_when_disabled() -> None:
     assert [event.id for event in missing_registry.events] == [
         "official-example.meet_traveler"
     ]
-    assert missing_registry.disabled == ()
+    # 多插件共存时，未在启用名单内的其他插件（如 alan-example）也会进入 disabled；
+    # 这里只断言目标插件 official-example 未被禁用，不要求 disabled 为空。
+    assert "official-example" not in missing_registry.disabled
     assert missing_registry.missing == ("not-a-real-plugin",)
 
 
