@@ -48,6 +48,12 @@ panel = read_person_panel(registry, state, "alan-example", "people")
 
 函数返回 `PersonActionPlan(plugin_id, expected_version, updates, result_text)`。`expected_version` 只表示提交前的快照版本，`updates` 是当前插件要提交的 `PluginStateRecord` 元组。阿岚的交谈计划同时包含好感及本年交谈记录，只有 A 的原子入口提交成功后，D 才能返回成功结果并更新存档。函数失败抛出 `PluginActionError` 或 `PluginPanelError`，`GameState` 保持原样。计划可在同一旧快照上重复计算，防止同版本重复生效由实际提交时的版本比较保证。
 
+### 宿主执行交谈
+
+D 的 POST 路由用 `execute_person_action(registry, current_state, request)` 校验请求并调用核心提交。返回的 `PersonActionResult` 包含候选新快照 `state`、从该快照投影的 `view` 和结果文字 `result_text`。Web 从 `result.state` 读取核心版本与锁定事件版本，并用它生成存档。核心拒绝过期版本时返回 `stale_version`，其他私有状态提交失败返回 `action_failed`。面板错误保留原错误码。
+
+宿主须在同一局的串行提交边界中读取当前快照、执行行动、生成完整响应和存档，最后才接纳新状态。任一步失败时保留原快照。Web 生成存档和接纳状态属于宿主职责。
+
 ### HTTP 对接目标
 
 面板和行动都通过宿主当前局上下文定位权威快照。D 在新建或继续游戏时绑定当前局，GET 不在 URL 传存档。版本检查、年度选择和插件行动使用同一份当前状态；浏览器提交的旧快照不得覆盖已提交结果。这个运行时接入属于 B2/D 联调。
@@ -97,7 +103,7 @@ B3 按存档中的插件 ID 找到当前安装包，按以下规则恢复。
 ## 4. 联调分工
 
 1. A 提供核心提交入口。B 传插件 ID、预期核心版本和键值变更；核心校验命名空间和版本，保留其他键，一次提交并同步原年度事件版本。交谈的变更没有核心奖励，C2 的奖励再走受限效果。
-2. B 将行动计划接入核心提交入口，D 的 POST 路由调用 B 的执行入口。Web 使用同一错误信封。请求校验失败转 `invalid_request`，`PluginActionError` 和 `PluginPanelError` 都从异常读取 `code` 和消息，只有异常提供 `reason` 时附加该字段，再用第 2 节映射 HTTP 状态。前置检查的结束、目标无效等使用宿主文案，声明条件失败使用声明文案。
+2. B 已通过 `execute_person_action` 接入核心提交入口，D 的 POST 路由调用它。Web 使用同一错误信封。请求校验失败转 `invalid_request`，`PluginActionError` 和 `PluginPanelError` 都从异常读取 `code` 和消息，只有异常提供 `reason` 时附加该字段，再用第 2 节映射 HTTP 状态。前置检查的结束、目标无效等使用宿主文案，声明条件失败使用声明文案。
 3. D 按第 3 节接存档和继续游戏，C 共同验收重放、并发与刷新恢复，首轮通过后再联调任务状态与奖励。
 
 ## 5. 第一轮联调验收
