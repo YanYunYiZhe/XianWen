@@ -23,7 +23,9 @@ from xianwen.plugins.models import (
 from xianwen.plugins.person_action import (
     PersonActionPlan,
     PersonActionRequest,
+    PersonActionResult,
     PluginActionError,
+    execute_person_action,
     prepare_person_action,
 )
 from xianwen.plugins.person_panel import (
@@ -41,6 +43,7 @@ __all__ = [
     "LoadedSeedPlugin",
     "PersonActionPlan",
     "PersonActionRequest",
+    "PersonActionResult",
     "PluginActionError",
     "PluginConfig",
     "PluginConfigError",
@@ -48,6 +51,7 @@ __all__ = [
     "PluginPanelError",
     "PluginRegistry",
     "SeedPluginRegistry",
+    "execute_person_action",
     "list_plugin_ui",
     "load_plugin",
     "load_plugin_config",
