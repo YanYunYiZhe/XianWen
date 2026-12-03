@@ -43,7 +43,7 @@ from xianwen.core.state.world_state import (
 )
 from xianwen.state_fields import is_credential_field
 
-SAVE_SCHEMA_VERSION = 2
+SAVE_SCHEMA_VERSION = 3
 MAX_SAVE_DEPTH = 64
 PLUGIN_STATE_SCHEMA = 1
 
@@ -52,10 +52,19 @@ _PLUGIN_ENTRY_KEYS = {"version", "api_version", "state_schema", "character_state
 
 @dataclass(frozen=True, slots=True)
 class PluginMeta:
-    """写档需要的插件安装信息；由 Web 从注册表装配。"""
+    """本局锁定名单中的插件安装信息。"""
 
     version: str
     api_version: str
+    state_schema: int = PLUGIN_STATE_SCHEMA
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedSave:
+    """读档结果：完整状态与存档声明的本局插件名单。"""
+
+    state: GameState
+    plugins: dict[str, PluginMeta]
 
 
 # 只允许还原这些不可变数据结构，防止存档构造任意对象。
@@ -219,10 +228,11 @@ def _character_state(state: GameState, plugin_id: str) -> dict[str, dict[str, An
     return grouped
 
 
-def _plugin_records(
+def _parse_plugin_state(
     plugin_state: Mapping[str, Mapping[str, Any]],
-) -> tuple[PluginStateRecord, ...]:
-    """校验嵌套插件状态并还原为核心使用的扁平记录。"""
+) -> tuple[dict[str, PluginMeta], tuple[PluginStateRecord, ...]]:
+    """校验嵌套插件状态，同时得到锁定名单与核心使用的扁平记录。"""
+    plugins: dict[str, PluginMeta] = {}
     records: list[PluginStateRecord] = []
     for plugin_id, entry in plugin_state.items():
         if not isinstance(plugin_id, str) or not plugin_id:
@@ -236,6 +246,7 @@ def _plugin_records(
         schema = entry["state_schema"]
         if not isinstance(schema, int) or isinstance(schema, bool) or schema < 1:
             raise SaveFormatError(f"插件 {plugin_id} 的 state_schema 必须是正整数")
+        plugins[plugin_id] = PluginMeta(entry["version"], entry["api_version"], schema)
         character_state = entry["character_state"]
         if not isinstance(character_state, dict):
             raise SaveFormatError(f"插件 {plugin_id} 的 character_state 必须是对象")
@@ -252,7 +263,7 @@ def _plugin_records(
                 records.append(
                     PluginStateRecord(plugin_id, f"{person_id}.{field}", value)
                 )
-    return tuple(records)
+    return plugins, tuple(records)
 
 
 def _without_plugin_states(state: GameState) -> GameState:
@@ -275,7 +286,7 @@ def build_save(
         plugin_state[plugin_id] = {
             "version": meta.version,
             "api_version": meta.api_version,
-            "state_schema": PLUGIN_STATE_SCHEMA,
+            "state_schema": meta.state_schema,
             "character_state": _character_state(state, plugin_id),
         }
         plugin_versions[plugin_id] = meta.version
@@ -295,8 +306,8 @@ def build_save(
     return document
 
 
-def restore_state(save: SaveDocument) -> GameState:
-    """把存档信封还原为完整核心状态。"""
+def _restore_document(save: SaveDocument) -> LoadedSave:
+    """把存档信封还原为完整状态，并取出本局锁定的插件名单。"""
     try:
         state = _decode(save.game)
     except (TypeError, ValueError) as exc:
@@ -305,10 +316,15 @@ def restore_state(save: SaveDocument) -> GameState:
         raise SaveFormatError("存档字段不合法") from exc
     if not isinstance(state, GameState):
         raise SaveFormatError("存档根节点必须是 GameState")
-    records = _plugin_records(save.plugin_state)
+    plugins, records = _parse_plugin_state(save.plugin_state)
     dynamic = replace(state.world.dynamic, plugin_states=records)
     world = replace(state.world, dynamic=dynamic)
-    return replace(state, world=world)
+    return LoadedSave(state=replace(state, world=world), plugins=plugins)
+
+
+def restore_state(save: SaveDocument) -> GameState:
+    """把存档信封还原为完整核心状态。"""
+    return _restore_document(save).state
 
 
 def dump_save(state: GameState, plugins: Mapping[str, PluginMeta] | None = None) -> str:
@@ -316,8 +332,8 @@ def dump_save(state: GameState, plugins: Mapping[str, PluginMeta] | None = None)
     return build_save(state, plugins).model_dump_json()
 
 
-def load_save(text: str) -> GameState:
-    """从 JSON 字符串恢复状态；任何非法存档都抛出 SaveFormatError。"""
+def load_save_document(text: str) -> LoadedSave:
+    """恢复状态与锁定名单；任何非法存档都抛出 SaveFormatError。"""
     try:
         payload: object = json.loads(text)
     except (json.JSONDecodeError, RecursionError) as exc:
@@ -332,13 +348,20 @@ def load_save(text: str) -> GameState:
     except (ValidationError, TypeError, ValueError) as exc:
         raise SaveFormatError("存档字段类型不合法") from exc
     if save.schema_version != SAVE_SCHEMA_VERSION:
-        raise SaveFormatError(f"不支持的存档版本：{save.schema_version}")
+        raise SaveFormatError(
+            f"不支持的存档版本：{save.schema_version}（当前为 {SAVE_SCHEMA_VERSION}）"
+        )
 
     try:
-        state = restore_state(save)
-        _validate_structure(state)
+        loaded = _restore_document(save)
+        _validate_structure(loaded.state)
     except SaveFormatError:
         raise
     except (TypeError, ValueError, KeyError, RecursionError) as exc:
         raise SaveFormatError("存档节点结构不合法") from exc
-    return state
+    return loaded
+
+
+def load_save(text: str) -> GameState:
+    """只取完整状态的便捷入口；需要锁定名单时用 load_save_document。"""
+    return load_save_document(text).state

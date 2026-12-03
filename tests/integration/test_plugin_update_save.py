@@ -12,9 +12,40 @@ from xianwen.core import (
     submit_choice,
 )
 from xianwen.core.state.plugin_updates import InvalidPluginStateUpdateError
-from xianwen.web.save import PluginMeta, SaveFormatError, dump_save, load_save
+from xianwen.web.save import (
+    PluginMeta,
+    SaveFormatError,
+    dump_save,
+    load_save,
+    load_save_document,
+)
 
 _PLUGIN_META = {"alan-example": PluginMeta("0.1.0", "2")}
+
+
+def test_read_then_write_preserves_plugin_list_and_progress() -> None:
+    locked = prepare_turn(start_new_game(), Random(1))
+    changed = commit_plugin_updates(
+        locked,
+        plugin_id="alan-example",
+        expected_version=locked.world.core.state_version,
+        updates=(
+            PluginStateRecord("alan-example", "alan.affinity", 3),
+            PluginStateRecord("alan-example", "alan.talked_year", 1),
+        ),
+    )
+    first = dump_save(changed, _PLUGIN_META)
+
+    loaded = load_save_document(first)
+    assert loaded.plugins == _PLUGIN_META
+
+    # 读档后再写档只用存档名单：插件目录缺失时名单与进度都不能被清空。
+    rewritten = load_save_document(dump_save(loaded.state, loaded.plugins))
+    assert rewritten.plugins == _PLUGIN_META
+    assert (
+        rewritten.state.world.dynamic.plugin_states
+        == changed.world.dynamic.plugin_states
+    )
 
 
 def test_plugin_update_survives_save_and_original_event_still_submits() -> None:

@@ -4,6 +4,7 @@
 新流程：start_new_game → prepare_turn → submit_choice → prepare_turn。
 """
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated
 
@@ -32,7 +33,7 @@ from xianwen.web.save import (
     PluginMeta,
     SaveFormatError,
     dump_save,
-    load_save,
+    load_save_document,
 )
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
@@ -67,7 +68,8 @@ def start_game(request: Request) -> HTMLResponse:
     """创建新游戏并准备第一回合。"""
     state = start_new_game()
     state = prepare_turn(state, make_turn_rng(state))
-    return _render_turn(request, state)
+    # 开局以当前安装的插件作为本局锁定名单。
+    return _render_turn(request, state, _plugin_meta(load_registry()))
 
 
 @router.post("/game/choice", response_class=HTMLResponse)
@@ -80,9 +82,10 @@ def play_choice(
 ) -> HTMLResponse:
     """提交玩家选择；非法输入失败关闭，不修改状态。"""
     try:
-        state = load_save(save)
+        loaded = load_save_document(save)
     except SaveFormatError:
         return _render_broken_save(request)
+    state = loaded.state
 
     try:
         version = int(expected_version)
@@ -90,6 +93,7 @@ def play_choice(
         return _render_turn(
             request,
             state,
+            loaded.plugins,
             error="该选项无效，请重新选择。",
             status_code=400,
         )
@@ -100,10 +104,11 @@ def play_choice(
         return _render_turn(
             request,
             state,
+            loaded.plugins,
             error="该选项无效，请重新选择。",
             status_code=400,
         )
-    return _render_result(request, result)
+    return _render_result(request, result, loaded.plugins)
 
 
 @router.post("/game/next", response_class=HTMLResponse)
@@ -115,9 +120,10 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
     之后（pending 为空），会先准备下一回合。
     """
     try:
-        state = load_save(save)
+        loaded = load_save_document(save)
     except SaveFormatError:
         return _render_broken_save(request)
+    state = loaded.state
 
     if state.ended:
         return _render_ending(request, state)
@@ -126,7 +132,7 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
         state = prepare_turn(state, make_turn_rng(state))
     except GameEndedError:
         return _render_ending(request, state)
-    return _render_turn(request, state)
+    return _render_turn(request, state, loaded.plugins)
 
 
 @router.post("/game/panel", response_class=HTMLResponse)
@@ -142,9 +148,10 @@ def show_panel(
     长度限制，也容易在日志里留下整份游戏状态。
     """
     try:
-        state = load_save(save)
+        loaded = load_save_document(save)
     except SaveFormatError:
         return _render_broken_save(request)
+    state = loaded.state
 
     registry = load_registry()
     try:
@@ -153,11 +160,14 @@ def show_panel(
         view = build_panel_view(declaration.model_dump(), snapshot)
     except PluginPanelError as exc:
         status_code = 400 if exc.code == "action_failed" else 404
-        return _render_panel_error(request, state, registry, exc, status_code)
+        return _render_panel_error(
+            request, state, loaded.plugins, registry, exc, status_code
+        )
     except PanelViewError:
         return _render_panel_error(
             request,
             state,
+            loaded.plugins,
             registry,
             PluginPanelError("action_failed", "面板数据无效，请联系插件作者。"),
             400,
@@ -168,7 +178,7 @@ def show_panel(
         {
             "state": state,
             "view": view,
-            "save_json": dump_save(state, _plugin_meta(registry)),
+            "save_json": dump_save(state, loaded.plugins),
             "location_name": _location_name(state),
             "plugin_entries": navigation_entries(registry),
             "panel_error": None,
@@ -187,6 +197,7 @@ def _find_ui(registry: SeedPluginRegistry, plugin_id: str) -> PluginUI:
 def _render_panel_error(
     request: Request,
     state: GameState,
+    plugins: Mapping[str, PluginMeta],
     registry: SeedPluginRegistry,
     exc: PluginPanelError,
     status_code: int,
@@ -199,7 +210,7 @@ def _render_panel_error(
         {
             "state": state,
             "view": None,
-            "save_json": dump_save(state, _plugin_meta(registry)),
+            "save_json": dump_save(state, plugins),
             "location_name": _location_name(state),
             "plugin_entries": navigation_entries(registry),
             "panel_error": str(exc),
@@ -212,6 +223,7 @@ def _render_panel_error(
 def _render_turn(
     request: Request,
     state: GameState,
+    plugins: Mapping[str, PluginMeta],
     *,
     error: str | None = None,
     status_code: int = 200,
@@ -228,7 +240,7 @@ def _render_turn(
             "state": state,
             "pending": pending,
             "location_name": _location_name(state),
-            "save_json": dump_save(state, _plugin_meta(registry)),
+            "save_json": dump_save(state, plugins),
             "plugin_entries": navigation_entries(registry),
             "error": error,
         },
@@ -236,7 +248,9 @@ def _render_turn(
     )
 
 
-def _render_result(request: Request, result: SeedTurnResult) -> HTMLResponse:
+def _render_result(
+    request: Request, result: SeedTurnResult, plugins: Mapping[str, PluginMeta]
+) -> HTMLResponse:
     """渲染本回合结算；结束后直接进入结局页。"""
     state = result.state
     if state.ended:
@@ -248,7 +262,7 @@ def _render_result(request: Request, result: SeedTurnResult) -> HTMLResponse:
         {
             "state": state,
             "location_name": _location_name(state),
-            "save_json": dump_save(state, _plugin_meta(registry)),
+            "save_json": dump_save(state, plugins),
             "plugin_entries": navigation_entries(registry),
             "result_text": result.result_text,
             "event_id": result.event_id,
