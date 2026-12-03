@@ -22,9 +22,17 @@ from xianwen.plugins import (
     load_seed_plugins,
     read_person_panel,
 )
-from xianwen.web.save import dump_save, load_save
+from xianwen.web.save import PluginMeta, dump_save, load_save
 
 _PLUGIN_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "plugins"
+
+
+def _plugin_meta(registry: SeedPluginRegistry) -> dict[str, PluginMeta]:
+    """写档需要本局锁定名单的安装信息。"""
+    return {
+        plugin.id: PluginMeta(plugin.version, plugin.api_version)
+        for plugin in registry.plugins
+    }
 
 
 @pytest.fixture
@@ -73,7 +81,7 @@ def test_execute_talk_saves_progress_and_preserves_original_choice(
         "reason": "本年已交谈，请来年再访。",
     }
 
-    restored = load_save(dump_save(result.state))
+    restored = load_save(dump_save(result.state, _plugin_meta(registry)))
     assert restored == result.state
     assert (
         read_person_panel(registry, restored, request.plugin_id, request.panel_id)
@@ -94,7 +102,7 @@ def test_execute_talk_rejects_old_version_and_repeated_talk(
 ) -> None:
     registry, original, request = interaction
     current = execute_person_action(registry, original, request).state
-    before = dump_save(current)
+    before = dump_save(current, _plugin_meta(registry))
 
     with pytest.raises(PluginActionError) as replay:
         execute_person_action(registry, current, request)
@@ -106,7 +114,7 @@ def test_execute_talk_rejects_old_version_and_repeated_talk(
     with pytest.raises(PluginActionError) as repeat:
         execute_person_action(registry, current, current_request)
     assert repeat.value.code == "condition_not_met"
-    assert dump_save(current) == before
+    assert dump_save(current, _plugin_meta(registry)) == before
 
 
 def test_core_rejection_is_reported_without_state_update(
