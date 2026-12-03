@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from xianwen.core.events.selection import is_seed_eligible
 from xianwen.core.events.start import start_new_game
 from xianwen.core.state.world_state import PluginStateRecord
 from xianwen.main import app
@@ -74,6 +75,23 @@ def test_plugin_loads_with_person_declaration(registry):
 def test_navigation_entry_is_listed(registry):
     entries = list_plugin_ui(registry)
     assert any(e.plugin_id == PLUGIN_ID and e.entry.id == PANEL_ID for e in entries)
+
+
+def test_herb_talk_event_is_locked_to_village(registry):
+    """种子事件 herb_talk 限定青石村口：村内可进入候选，秘境等异地不候选。"""
+    seed = next(e for e in registry.events if e.id == "alan-example.herb_talk")
+    assert seed.location_ids == ("base.village",)
+
+    state = start_new_game()
+    village_state = replace(
+        state, player=replace(state.player, location_id="base.village")
+    )
+    assert is_seed_eligible(village_state, seed) is True
+
+    secret_realm_state = replace(
+        state, player=replace(state.player, location_id="base.secret_realm")
+    )
+    assert is_seed_eligible(secret_realm_state, seed) is False
 
 
 def test_panel_projection_for_new_game(registry):
