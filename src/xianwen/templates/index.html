@@ -11,6 +11,20 @@
   <p class="alert" role="alert">{{ error }}</p>
   {% endif %}
   <form method="post" action="/game/start">
+    {% if plugin_options %}
+    <fieldset class="plugin-choice">
+      <legend>本局启用的插件</legend>
+      <input type="hidden" name="plugin_choice" value="1" />
+      {% for plugin in plugin_options %}
+      <label class="plugin-option">
+        <input type="checkbox" name="plugins" value="{{ plugin.id }}"
+               {% if plugin.checked %}checked{% endif %} />
+        <span>{{ plugin.name }}</span>
+        <span class="muted">{{ plugin.version }}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    {% endif %}
     <button class="btn" type="submit">开始游戏</button>
   </form>
   <form id="resume-form" method="post" action="/game/resume">

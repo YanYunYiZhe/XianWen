@@ -1,0 +1,21 @@
+{
+  "plugin_id": "mu-example",
+  "plugin_version": "0.1.0",
+  "api_version": "2",
+  "entry": {
+    "id": "friends",
+    "slot": "game.navigation",
+    "order": 200,
+    "label": "旧友系统"
+  },
+  "panel": {
+    "id": "friends",
+    "title": "旧友系统",
+    "kind": "list_detail",
+    "items_key": "characters",
+    "primary_key": "name",
+    "secondary_key": "subtitle",
+    "fields": [{"key": "affinity", "label": "好感", "kind": "meter", "max": 3}],
+    "actions": [{"id": "greet", "label": "问候", "style": "primary"}]
+  }
+}

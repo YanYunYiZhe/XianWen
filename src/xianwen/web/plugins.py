@@ -2,18 +2,24 @@
 
 浏览器只处理已通过加载校验的插件：目录缺失时返回空注册表，
 基础游戏照常运行，不会因为插件问题打不开页面。
+本局名单由宿主显式传入：开局勾选或存档里的 ``plugin_state``。
 """
 
 import os
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 from xianwen.plugins import (
+    LoadedSeedPlugin,
+    PluginConfigError,
     PluginLoadError,
     SeedPluginRegistry,
     list_plugin_ui,
+    load_plugin_config,
     load_seed_plugins,
 )
 from xianwen.plugins.people import PluginUI
+from xianwen.web.save import PLUGIN_STATE_SCHEMA, PluginMeta
 
 PLUGIN_ROOT_ENV = "XIANWEN_PLUGIN_ROOT"
 DEFAULT_PLUGIN_ROOT = "plugins"
@@ -24,17 +30,111 @@ def plugin_root() -> Path:
     return Path(os.environ.get(PLUGIN_ROOT_ENV, DEFAULT_PLUGIN_ROOT))
 
 
-def load_registry(root: Path | None = None) -> SeedPluginRegistry:
-    """读取插件目录；目录不存在或整个根目录不可读时返回空注册表。"""
+def load_registry(
+    root: Path | None = None, *, enabled: Collection[str] | None = None
+) -> SeedPluginRegistry:
+    """读取插件目录，只加载本局名单内的插件。
+
+    ``enabled`` 为 None 时沿用 ``plugins.toml`` 的静态默认名单；显式空集合
+    表示本局不启用任何插件。目录不存在或整个根目录不可读时返回空注册表。
+    """
     target = plugin_root() if root is None else root
     if not target.is_dir():
         return SeedPluginRegistry()
     try:
-        return load_seed_plugins(target)
+        return load_seed_plugins(
+            target, enabled=None if enabled is None else frozenset(enabled)
+        )
     except PluginLoadError:
         return SeedPluginRegistry()
+
+
+def installed_plugins(root: Path | None = None) -> tuple[LoadedSeedPlugin, ...]:
+    """当前目录下能成功加载的全部插件，不受静态启停配置影响。"""
+    target = plugin_root() if root is None else root
+    if not target.is_dir():
+        return ()
+    candidates = frozenset(path.name for path in target.iterdir() if path.is_dir())
+    try:
+        return load_seed_plugins(target, enabled=candidates).plugins
+    except PluginLoadError:
+        return ()
+
+
+def plugin_options(root: Path | None = None) -> list[dict[str, object]]:
+    """开始页的勾选项：已安装插件与静态默认名单。"""
+    target = plugin_root() if root is None else root
+    plugins = installed_plugins(target)
+    if not plugins:
+        return []
+    defaults = _default_enabled(target)
+    return [
+        {
+            "id": plugin.id,
+            "name": plugin.name,
+            "version": plugin.version,
+            "checked": defaults is None or plugin.id in defaults,
+        }
+        for plugin in sorted(plugins, key=lambda item: item.id)
+    ]
+
+
+def current_meta(plugin: LoadedSeedPlugin) -> PluginMeta:
+    """当前安装声明的安装信息，统一插件的私有进度版本来源。"""
+    schema = PLUGIN_STATE_SCHEMA
+    if plugin.person is not None:
+        schema = plugin.person.people.state_schema
+    return PluginMeta(plugin.version, plugin.api_version, schema)
+
+
+def compatible_ids(
+    registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta]
+) -> frozenset[str]:
+    """存档条目与当前安装接口、进度版本都一致的插件 ID。"""
+    return frozenset(
+        plugin.id
+        for plugin in registry.plugins
+        if plugin.id in stored and _compatible(stored[plugin.id], current_meta(plugin))
+    )
+
+
+def effective_plugins(
+    registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta]
+) -> dict[str, PluginMeta]:
+    """写档用名单：兼容插件刷新为当前安装版本，其余保留存档条目。
+
+    插件目录缺失、本局未启用或版本不兼容时，名单和进度都原样保留。
+    """
+    effective = dict(stored)
+    for plugin in registry.plugins:
+        if plugin.id in stored and _compatible(stored[plugin.id], current_meta(plugin)):
+            effective[plugin.id] = current_meta(plugin)
+    return effective
+
+
+def visible_entries(
+    registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta]
+) -> tuple[PluginUI, ...]:
+    """顶栏可见的人物入口，只保留通过兼容校验的插件。"""
+    available = compatible_ids(registry, stored)
+    return tuple(ui for ui in list_plugin_ui(registry) if ui.plugin_id in available)
 
 
 def navigation_entries(registry: SeedPluginRegistry) -> tuple[PluginUI, ...]:
     """顶栏可见的人物入口，已按插件的 slot / order 排序。"""
     return list_plugin_ui(registry)
+
+
+def _compatible(stored: PluginMeta, current: PluginMeta) -> bool:
+    return (
+        stored.api_version == current.api_version
+        and stored.state_schema == current.state_schema
+    )
+
+
+def _default_enabled(root: Path) -> frozenset[str] | None:
+    """静态默认名单；配置缺失或非法时表示全部启用。"""
+    try:
+        return load_plugin_config(root).enabled
+    except PluginConfigError:
+        return None
