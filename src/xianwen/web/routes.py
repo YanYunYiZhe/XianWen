@@ -309,7 +309,23 @@ def _find_ui(registry: SeedPluginRegistry, plugin_id: str) -> PluginUI:
 def _ensure_compatible(
     registry: SeedPluginRegistry, plugin_id: str, plugins: Mapping[str, PluginMeta]
 ) -> None:
-    """存档条目与当前安装的接口或进度版本不一致时拒绝提供面板和行动。"""
+    """存档条目与当前安装的接口或进度版本不一致时拒绝提供面板和行动。
+
+    目录缺失和加载失败先按平台层语义定级，避免被统一标成 incompatible；
+    名单外插件不拦截，交给平台层给出 not_enabled。
+    """
+    if plugin_id in registry.missing:
+        raise PluginPanelError(
+            "plugin_unavailable",
+            "插件目录缺失，已跳过。",
+            reason="missing",
+        )
+    if any(error.plugin_id == plugin_id for error in registry.errors):
+        raise PluginPanelError(
+            "plugin_unavailable",
+            "插件版本不兼容，已跳过。",
+            reason="incompatible",
+        )
     if plugin_id in plugins and plugin_id not in compatible_ids(registry, plugins):
         raise PluginPanelError(
             "plugin_unavailable",

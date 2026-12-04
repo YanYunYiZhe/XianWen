@@ -109,6 +109,64 @@ def test_incompatible_schema_hides_entry_and_keeps_progress(
     assert panel.status_code == 404
     assert "不兼容" in panel.text
 
+    action = client.post(
+        "/game/plugins/actions",
+        json={
+            "save": _hidden(resumed.text),
+            "request": {
+                "plugin_id": "alan-example",
+                "panel_id": "people",
+                "action_id": "talk",
+                "target_id": "alan-example.alan",
+                "expected_version": 1,
+            },
+        },
+    )
+    assert action.status_code == 404
+    assert action.json()["reason"] == "incompatible"
+
+
+def test_missing_plugin_directory_reports_missing_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "plugins"
+    shutil.copytree(FIXTURE_ROOT / "alan-example", root / "alan-example")
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(root))
+    client = TestClient(app)
+    page = _start(client, "alan-example")
+
+    shutil.move(str(root / "alan-example"), str(tmp_path / "alan-example-moved"))
+    resumed = client.post("/game/resume", data={"save": _hidden(page)})
+    assert resumed.status_code == 200
+    assert "人物系统" not in resumed.text
+
+    panel = client.post(
+        "/game/panel",
+        data={
+            "save": _hidden(resumed.text),
+            "plugin_id": "alan-example",
+            "panel_id": "people",
+        },
+    )
+    assert panel.status_code == 404
+    assert "插件目录缺失" in panel.text
+
+    action = client.post(
+        "/game/plugins/actions",
+        json={
+            "save": _hidden(resumed.text),
+            "request": {
+                "plugin_id": "alan-example",
+                "panel_id": "people",
+                "action_id": "talk",
+                "target_id": "alan-example.alan",
+                "expected_version": 1,
+            },
+        },
+    )
+    assert action.status_code == 404
+    assert action.json()["reason"] == "missing"
+
 
 def test_api_version_mismatch_hides_entry(client: TestClient) -> None:
     page = _start(client, "alan-example")
