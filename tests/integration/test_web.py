@@ -113,8 +113,16 @@ def test_turn_runs_without_key_or_network(
     assert not connection_attempts
 
 
+@pytest.mark.parametrize(
+    ("used_tokens", "expected_calls"),
+    [(1_000, 2), (60_000, 1)],
+    ids=["budget-remaining", "budget-exhausted"],
+)
 def test_web_model_restores_generated_content_and_keeps_budget(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    used_tokens: int,
+    expected_calls: int,
 ) -> None:
     calls = 0
     mock = MockTurnGenerator()
@@ -124,18 +132,21 @@ def test_web_model_restores_generated_content_and_keeps_budget(
         calls += 1
         assert request.headers["Authorization"] == "Bearer synthetic-key"
         messages = json.loads(request.content)["messages"]
-        candidates = json.loads(messages[-1]["content"])["candidates"]
-        seed = next(seed for seed in BASE_SEEDS if seed.id == candidates[0]["seed_id"])
-        draft = mock.generate_content(seed)
-        assert draft is not None
+        candidate = json.loads(messages[-1]["content"])["candidates"][0]
         content = {
-            **asdict(mock.generate_narrative((seed,))),
-            "content_draft": asdict(draft),
+            "seed_id": candidate["seed_id"],
+            "scene_text": f"【模拟扩写】{candidate['scene_text']}",
+            "choices": candidate["choices"],
         }
+        if calls == 1:
+            seed = next(seed for seed in BASE_SEEDS if seed.id == candidate["seed_id"])
+            draft = mock.generate_content(seed)
+            assert draft is not None
+            content["content_draft"] = asdict(draft)
         return httpx.Response(
             200,
             json={
-                "usage": {"total_tokens": 60_000},
+                "usage": {"total_tokens": used_tokens},
                 "choices": [
                     {
                         "finish_reason": "stop",
@@ -160,15 +171,16 @@ def test_web_model_restores_generated_content_and_keeps_budget(
         resumed = client.post("/game/resume", data={"save": save})
         assert resumed.status_code == 200
         assert load_save(_hidden(resumed.text, "save")) == load_save(save)
+        assert calls == 1
         settled = _choose(client, resumed.text)
         assert settled.status_code == 200
         next_page = _next_turn(client, settled.text)
         assert next_page.status_code == 200
-        assert "【模拟扩写】" not in next_page.text
+        assert ("【模拟扩写】" in next_page.text) == (expected_calls == 2)
         assert load_save(
             _hidden(next_page.text, "save")
         ).world.dynamic.generated_content == (generated)
-        assert calls == 1
+        assert calls == expected_calls
 
 
 def test_locked_turn_is_not_redrawn(client: TestClient) -> None:
