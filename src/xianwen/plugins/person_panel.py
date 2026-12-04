@@ -6,13 +6,19 @@ from xianwen.core.state.game_state import GameState
 from xianwen.core.state.world_state import JsonScalar
 from xianwen.plugins.models import SeedPluginRegistry
 from xianwen.plugins.people import (
+    PUBLIC_STATE_TEXT_FIELDS,
+    AtLeast,
     AtLocation,
+    BelowLimit,
+    Condition,
     DifferentYear,
     MeterField,
     Person,
     PersonAction,
     PersonPlugin,
     PluginUI,
+    StateValue,
+    YearAtLeast,
 )
 
 
@@ -72,9 +78,10 @@ def read_person_panel(
             panel.secondary_key: text[panel.secondary_key],
         }
         for field in panel.fields:
-            item[field.key] = (
-                values[field.key] if isinstance(field, MeterField) else text[field.key]
-            )
+            if isinstance(field, MeterField) or field.key in PUBLIC_STATE_TEXT_FIELDS:
+                item[field.key] = values[field.key]
+            else:
+                item[field.key] = text[field.key]
         statuses = {}
         for button in panel.actions:
             reason_text = action_unavailable_reason(
@@ -124,8 +131,8 @@ def stored_person_state(state: GameState, plugin_id: str) -> dict[str, JsonScala
 
 
 def read_person_state(
-    defaults: dict[str, int], person: Person, stored: dict[str, JsonScalar]
-) -> dict[str, int]:
+    defaults: dict[str, StateValue], person: Person, stored: dict[str, JsonScalar]
+) -> dict[str, StateValue]:
     """按声明初值与已持久化记录还原人物私有状态。"""
     values = {**defaults, **person.state_defaults}
     for key in values:
@@ -133,7 +140,7 @@ def read_person_state(
         if record_key not in stored:
             continue
         override = stored[record_key]
-        if type(override) is not int:
+        if override is None or type(override) is not type(values[key]):
             raise PluginPanelError(
                 "action_failed", "人物进度格式无效。", reason="runtime_error"
             )
@@ -142,21 +149,42 @@ def read_person_state(
 
 
 def action_unavailable_reason(
-    action: PersonAction, person: Person, values: dict[str, int], state: GameState
+    action: PersonAction,
+    person: Person,
+    values: dict[str, StateValue],
+    state: GameState,
 ) -> str | None:
     """使用同一动作条件语义判断首个阻止行动的原因。"""
     if state.ended:
         return "本局已结束。"
     if person.id not in action.target_ids:
         return "该人物不支持此行动。"
-    for condition in action.conditions:
+    return first_unmet_condition(action.conditions, person, values, state)
+
+
+def first_unmet_condition(
+    conditions: tuple[Condition, ...],
+    person: Person,
+    values: dict[str, StateValue],
+    state: GameState,
+) -> str | None:
+    """行动按钮和候选事件共用当前快照中的条件。"""
+    for condition in conditions:
         match condition:
             case AtLocation():
                 satisfied = state.player.location_id == person.location_id
             case DifferentYear():
                 satisfied = values[condition.key] != state.world.core.year
+            case BelowLimit():
+                value = values[condition.key]
+                satisfied = type(value) is int and value < condition.value
+            case AtLeast():
+                value = values[condition.key]
+                satisfied = type(value) is int and value >= condition.value
+            case YearAtLeast():
+                satisfied = state.world.core.year >= condition.value
             case _:
-                satisfied = values[condition.key] < condition.value
+                satisfied = values[condition.key] == condition.value
         if not satisfied:
             return condition.reason
     return None

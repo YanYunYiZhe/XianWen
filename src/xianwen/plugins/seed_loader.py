@@ -90,6 +90,7 @@ def load_seed_plugin(
         plugin_id=plugin_id,
         version=version,
         location_ids=_BASE_LOCATION_IDS if location_ids is None else location_ids,
+        event_ids=frozenset(event.id for event in events),
     )
     return LoadedSeedPlugin(
         id=plugin_id,

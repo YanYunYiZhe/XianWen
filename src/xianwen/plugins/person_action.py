@@ -7,6 +7,7 @@ from xianwen.core import (
     GameState,
     InvalidPluginStateUpdateError,
     PluginStateRecord,
+    StandardEffect,
     StateVersionConflictError,
     commit_plugin_updates,
 )
@@ -17,6 +18,8 @@ from xianwen.plugins.people import (
     Key,
     MeterField,
     Positive,
+    SetYear,
+    StateValue,
     Text,
 )
 from xianwen.plugins.person_panel import (
@@ -67,6 +70,7 @@ class PersonActionPlan:
     expected_version: int
     updates: tuple[PluginStateRecord, ...]
     result_text: str
+    reward: StandardEffect | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,17 +112,23 @@ def prepare_person_action(
     if reason is not None:
         raise PluginActionError("condition_not_met", reason)
 
-    changes: dict[str, int] = {}
+    changes: dict[str, StateValue] = {}
     for update in action.updates:
         if isinstance(update, Increment):
-            value = changes.get(update.key, values[update.key]) + update.amount
-        else:
+            current = changes.get(update.key, values[update.key])
+            if type(current) is not int:
+                raise PluginActionError("action_failed", "人物字段必须是整数。")
+            value: StateValue = current + update.amount
+        elif isinstance(update, SetYear):
             value = state.world.core.year
+        else:
+            value = update.value
         changes[update.key] = value
 
     for field in panel.fields:
         if isinstance(field, MeterField) and field.key in changes:
-            if not 0 <= changes[field.key] <= field.max:
+            changed = changes[field.key]
+            if type(changed) is not int or not 0 <= changed <= field.max:
                 raise PluginActionError(
                     "action_failed", "行动计算的数值超出人物字段范围。"
                 )
@@ -127,7 +137,13 @@ def prepare_person_action(
         PluginStateRecord(request.plugin_id, f"{person.id}.{key}", value)
         for key, value in changes.items()
     )
-    return PersonActionPlan(request.plugin_id, version, updates, action.result_text)
+    reward = None
+    if action.standard_effects:
+        effect = action.standard_effects[0]
+        reward = StandardEffect(effect_type=effect.effect_type, amount=effect.amount)
+    return PersonActionPlan(
+        request.plugin_id, version, updates, action.result_text, reward
+    )
 
 
 def execute_person_action(
@@ -141,6 +157,7 @@ def execute_person_action(
             plugin_id=plan.plugin_id,
             expected_version=plan.expected_version,
             updates=plan.updates,
+            reward=plan.reward,
         )
     except StateVersionConflictError as exc:
         raise PluginActionError("stale_version", _STALE_VERSION_MESSAGE) from exc
