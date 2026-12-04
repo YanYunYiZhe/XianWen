@@ -121,6 +121,25 @@ def test_invalid_reward_cannot_commit_claim_flag(reward: StandardEffect) -> None
     assert original == start_new_game()
 
 
+def test_core_records_plugin_reward_without_assuming_a_person_quest() -> None:
+    original = start_new_game()
+    reward = StandardEffect("cultivation_delta", amount=2)
+    changed = commit_plugin_updates(
+        original,
+        plugin_id="cave-exploration",
+        expected_version=original.world.core.state_version,
+        updates=(PluginStateRecord("cave-exploration", "visited", True),),
+        reward=reward,
+    )
+
+    (entry,) = changed.chronicle
+    assert entry.event_id == "plugin-action.cave-exploration"
+    assert entry.choice_id == "reward"
+    assert entry.summary == "获得修为 +2。"
+    assert entry.applied_effects == (reward,)
+    assert changed.player.cultivation - original.player.cultivation == 2
+
+
 def test_update_without_pending_does_not_prepare_an_event() -> None:
     original = start_new_game()
     changed = commit_plugin_updates(
