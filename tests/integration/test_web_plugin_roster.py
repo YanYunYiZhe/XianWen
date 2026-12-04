@@ -203,6 +203,138 @@ def test_compatible_package_version_refreshes_on_write(client: TestClient) -> No
     assert saved["version"] == "0.1.0"
 
 
+def _checked(page: str, plugin_id: str) -> bool:
+    match = re.search(
+        rf'<input type="checkbox" name="plugins" value="{re.escape(plugin_id)}"[^>]*>',
+        page,
+        re.S,
+    )
+    assert match is not None, f"开始页缺少插件 {plugin_id}"
+    return "checked" in match.group(0)
+
+
+@pytest.mark.parametrize(
+    ("config_text", "expected"),
+    [
+        (None, {"alan-example", "mu-example"}),
+        ("enabled = []\n", set()),
+        ('enabled = ["mu-example"]\n', {"mu-example"}),
+    ],
+)
+def test_start_page_preselection_follows_static_config(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config_text: str | None,
+    expected: set[str],
+) -> None:
+    root = tmp_path / "plugins"
+    shutil.copytree(FIXTURE_ROOT / "alan-example", root / "alan-example")
+    shutil.copytree(EXTRA_ROOT / "mu-example", root / "mu-example")
+    if config_text is not None:
+        (root / "plugins.toml").write_text(config_text, encoding="utf-8")
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(root))
+    client = TestClient(app)
+
+    page = client.get("/").text
+
+    checked = {
+        plugin_id
+        for plugin_id in ("alan-example", "mu-example")
+        if _checked(page, plugin_id)
+    }
+    assert checked == expected
+
+
+def test_declared_state_schema_is_written_on_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "plugins"
+    shutil.copytree(FIXTURE_ROOT / "alan-example", root / "alan-example")
+    people_path = root / "alan-example" / "content" / "people.json"
+    people = json.loads(people_path.read_text(encoding="utf-8"))
+    people["state_schema"] = 2
+    people_path.write_text(json.dumps(people, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(root))
+    client = TestClient(app)
+
+    page = _start(client, "alan-example")
+
+    assert "人物系统" in page
+    entry = _document(page)["plugin_state"]["alan-example"]
+    assert entry["state_schema"] == 2
+
+    panel = client.post(
+        "/game/panel",
+        data={
+            "save": _hidden(page),
+            "plugin_id": "alan-example",
+            "panel_id": "people",
+        },
+    )
+    assert panel.status_code == 200
+
+
+def test_invalid_progress_keeps_entry_and_hides_plugin(client: TestClient) -> None:
+    page = _start(client, "alan-example")
+    document = _document(page)
+    entry = document["plugin_state"]["alan-example"]
+    entry["version"] = "0.0.9"
+    entry["character_state"] = {"alan-example.alan": {"affinity": "3"}}
+
+    resumed = client.post("/game/resume", data={"save": json.dumps(document)})
+
+    assert resumed.status_code == 200
+    assert "人物系统" not in resumed.text
+    saved = _document(resumed.text)["plugin_state"]["alan-example"]
+    assert saved["version"] == "0.0.9"
+    assert saved["character_state"]["alan-example.alan"]["affinity"] == "3"
+
+    panel = client.post(
+        "/game/panel",
+        data={
+            "save": _hidden(resumed.text),
+            "plugin_id": "alan-example",
+            "panel_id": "people",
+        },
+    )
+    assert panel.status_code == 404
+    assert "不兼容" in panel.text
+
+
+def test_missing_plugin_root_reports_missing_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "plugins"
+    shutil.copytree(FIXTURE_ROOT / "alan-example", root / "alan-example")
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(root))
+    client = TestClient(app)
+    page = _start(client, "alan-example")
+
+    shutil.move(str(root), str(tmp_path / "plugins-moved"))
+    resumed = client.post("/game/resume", data={"save": _hidden(page)})
+    assert resumed.status_code == 200
+    assert "人物系统" not in resumed.text
+
+    panel = client.post(
+        "/game/panel",
+        data={
+            "save": _hidden(resumed.text),
+            "plugin_id": "alan-example",
+            "panel_id": "people",
+        },
+    )
+    assert panel.status_code == 404
+    assert "插件目录缺失" in panel.text
+
+
+def test_broken_save_page_still_offers_plugin_choices(client: TestClient) -> None:
+    response = client.post("/game/resume", data={"save": "{}"})
+
+    assert response.status_code == 400
+    assert 'name="plugin_choice"' in response.text
+    assert 'value="alan-example"' in response.text
+
+
 def test_second_person_plugin_needs_no_page_change(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

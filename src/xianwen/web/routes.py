@@ -41,6 +41,7 @@ from xianwen.plugins.people import PluginUI
 from xianwen.web.panel import PanelViewError, build_panel_view
 from xianwen.web.plugins import (
     compatible_ids,
+    current_meta,
     effective_plugins,
     load_registry,
     plugin_options,
@@ -188,7 +189,7 @@ def show_panel(
 
     registry = load_registry(enabled=loaded.plugins)
     try:
-        _ensure_compatible(registry, plugin_id, loaded.plugins)
+        _ensure_compatible(registry, plugin_id, loaded.plugins, state)
         snapshot = read_person_panel(registry, state, plugin_id, panel_id)
         declaration = _find_ui(registry, plugin_id)
         view = build_panel_view(declaration.model_dump(), snapshot)
@@ -212,9 +213,11 @@ def show_panel(
         {
             "state": state,
             "view": view,
-            "save_json": dump_save(state, effective_plugins(registry, loaded.plugins)),
+            "save_json": dump_save(
+                state, effective_plugins(registry, loaded.plugins, state)
+            ),
             "location_name": _location_name(state),
-            "plugin_entries": visible_entries(registry, loaded.plugins),
+            "plugin_entries": visible_entries(registry, loaded.plugins, state),
             "panel_error": None,
         },
     )
@@ -251,7 +254,7 @@ async def person_action(request: Request) -> JSONResponse:
 
     registry = load_registry(enabled=loaded.plugins)
     try:
-        _ensure_compatible(registry, action_request.plugin_id, loaded.plugins)
+        _ensure_compatible(registry, action_request.plugin_id, loaded.plugins, state)
         result = execute_person_action(registry, state, action_request)
     except (PluginActionError, PluginPanelError) as exc:
         return _action_failure(exc)
@@ -273,7 +276,9 @@ async def person_action(request: Request) -> JSONResponse:
             "state_version": updated.world.core.state_version,
             "prepared_version": None if pending is None else pending.prepared_version,
             "view": dataclasses.asdict(view),
-            "save": dump_save(updated, effective_plugins(registry, loaded.plugins)),
+            "save": dump_save(
+                updated, effective_plugins(registry, loaded.plugins, updated)
+            ),
         }
     )
 
@@ -307,9 +312,12 @@ def _find_ui(registry: SeedPluginRegistry, plugin_id: str) -> PluginUI:
 
 
 def _ensure_compatible(
-    registry: SeedPluginRegistry, plugin_id: str, plugins: Mapping[str, PluginMeta]
+    registry: SeedPluginRegistry,
+    plugin_id: str,
+    plugins: Mapping[str, PluginMeta],
+    state: GameState,
 ) -> None:
-    """存档条目与当前安装的接口或进度版本不一致时拒绝提供面板和行动。
+    """存档条目与当前安装的接口、版本或人物进度不一致时拒绝面板和行动。
 
     目录缺失和加载失败先按平台层语义定级，避免被统一标成 incompatible；
     名单外插件不拦截，交给平台层给出 not_enabled。
@@ -326,7 +334,9 @@ def _ensure_compatible(
             "插件版本不兼容，已跳过。",
             reason="incompatible",
         )
-    if plugin_id in plugins and plugin_id not in compatible_ids(registry, plugins):
+    if plugin_id in plugins and plugin_id not in compatible_ids(
+        registry, plugins, state
+    ):
         raise PluginPanelError(
             "plugin_unavailable",
             "插件版本不兼容，已跳过。",
@@ -359,9 +369,9 @@ def _render_panel_error(
         {
             "state": state,
             "view": None,
-            "save_json": dump_save(state, effective_plugins(registry, plugins)),
+            "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "location_name": _location_name(state),
-            "plugin_entries": visible_entries(registry, plugins),
+            "plugin_entries": visible_entries(registry, plugins, state),
             "panel_error": str(exc),
             "panel_reason": reason,
         },
@@ -389,8 +399,8 @@ def _render_turn(
             "state": state,
             "pending": pending,
             "location_name": _location_name(state),
-            "save_json": dump_save(state, effective_plugins(registry, plugins)),
-            "plugin_entries": visible_entries(registry, plugins),
+            "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
+            "plugin_entries": visible_entries(registry, plugins, state),
             "error": error,
         },
         status_code=status_code,
@@ -411,8 +421,8 @@ def _render_result(
         {
             "state": state,
             "location_name": _location_name(state),
-            "save_json": dump_save(state, effective_plugins(registry, plugins)),
-            "plugin_entries": visible_entries(registry, plugins),
+            "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
+            "plugin_entries": visible_entries(registry, plugins, state),
             "result_text": result.result_text,
             "event_id": result.event_id,
             "choice_id": result.choice_id,
@@ -442,17 +452,14 @@ def _render_broken_save(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "index.html",
-        {"error": "存档格式无效，请重新开始游戏。"},
+        {"error": "存档格式无效，请重新开始游戏。", "plugin_options": plugin_options()},
         status_code=400,
     )
 
 
 def _plugin_meta(registry: SeedPluginRegistry) -> dict[str, PluginMeta]:
     """把当前启用的插件装配成写档所需的安装信息。"""
-    return {
-        plugin.id: PluginMeta(plugin.version, plugin.api_version)
-        for plugin in registry.plugins
-    }
+    return {plugin.id: current_meta(plugin) for plugin in registry.plugins}
 
 
 def _location_name(state: GameState) -> str:

@@ -9,6 +9,7 @@ import os
 from collections.abc import Collection, Mapping
 from pathlib import Path
 
+from xianwen.core.state.game_state import GameState
 from xianwen.plugins import (
     LoadedSeedPlugin,
     PluginConfigError,
@@ -18,6 +19,7 @@ from xianwen.plugins import (
     load_plugin_config,
     load_seed_plugins,
 )
+from xianwen.plugins.config import CONFIG_FILENAME
 from xianwen.plugins.people import PluginUI
 from xianwen.web.save import PLUGIN_STATE_SCHEMA, PluginMeta
 
@@ -40,7 +42,8 @@ def load_registry(
     """
     target = plugin_root() if root is None else root
     if not target.is_dir():
-        return SeedPluginRegistry()
+        missing = () if enabled is None else tuple(sorted(enabled))
+        return SeedPluginRegistry(missing=missing)
     try:
         return load_seed_plugins(
             target, enabled=None if enabled is None else frozenset(enabled)
@@ -88,35 +91,39 @@ def current_meta(plugin: LoadedSeedPlugin) -> PluginMeta:
 
 
 def compatible_ids(
-    registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta]
+    registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta], state: GameState
 ) -> frozenset[str]:
-    """存档条目与当前安装接口、进度版本都一致的插件 ID。"""
+    """存档条目与当前安装接口、进度版本和人物进度都一致的插件 ID。"""
     return frozenset(
         plugin.id
         for plugin in registry.plugins
-        if plugin.id in stored and _compatible(stored[plugin.id], current_meta(plugin))
+        if plugin.id in stored
+        and _compatible(stored[plugin.id], current_meta(plugin))
+        and _progress_compatible(plugin, state)
     )
 
 
 def effective_plugins(
-    registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta]
+    registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta], state: GameState
 ) -> dict[str, PluginMeta]:
     """写档用名单：兼容插件刷新为当前安装版本，其余保留存档条目。
 
-    插件目录缺失、本局未启用或版本不兼容时，名单和进度都原样保留。
+    插件目录缺失、本局未启用、版本不兼容或人物进度不符合当前声明时，
+    名单和进度都原样保留。
     """
     effective = dict(stored)
+    available = compatible_ids(registry, stored, state)
     for plugin in registry.plugins:
-        if plugin.id in stored and _compatible(stored[plugin.id], current_meta(plugin)):
+        if plugin.id in available:
             effective[plugin.id] = current_meta(plugin)
     return effective
 
 
 def visible_entries(
-    registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta]
+    registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta], state: GameState
 ) -> tuple[PluginUI, ...]:
     """顶栏可见的人物入口，只保留通过兼容校验的插件。"""
-    available = compatible_ids(registry, stored)
+    available = compatible_ids(registry, stored, state)
     return tuple(ui for ui in list_plugin_ui(registry) if ui.plugin_id in available)
 
 
@@ -132,9 +139,33 @@ def _compatible(stored: PluginMeta, current: PluginMeta) -> bool:
     )
 
 
+def _progress_compatible(plugin: LoadedSeedPlugin, state: GameState) -> bool:
+    """人物进度必须落在当前声明的人物、字段和整数取值内。"""
+    person_plugin = plugin.person
+    if person_plugin is None:
+        return True
+    people = person_plugin.people
+    allowed = {
+        person.id: frozenset(people.state_defaults) | frozenset(person.state_defaults)
+        for person in people.characters
+    }
+    for record in state.world.dynamic.plugin_states:
+        if record.plugin_id != plugin.id:
+            continue
+        person_id, separator, field = record.key.rpartition(".")
+        if not separator:
+            return False
+        fields = allowed.get(person_id)
+        if fields is None or field not in fields:
+            return False
+        if type(record.value) is not int:
+            return False
+    return True
+
+
 def _default_enabled(root: Path) -> frozenset[str] | None:
     """静态默认名单；配置缺失或非法时表示全部启用。"""
     try:
-        return load_plugin_config(root).enabled
+        return load_plugin_config(root / CONFIG_FILENAME).enabled
     except PluginConfigError:
         return None
