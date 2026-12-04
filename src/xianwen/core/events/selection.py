@@ -61,13 +61,26 @@ def select_candidate_seeds(
     *,
     max_candidates: int = 3,
 ) -> tuple[SeedEvent, ...]:
-    """先过滤合格种子，再按 weight 无放回抽出最多 3 个。"""
+    """优先未玩过的合格事件；全部玩过时选最久未出现的一批。"""
     eligible = tuple(seed for seed in seeds if is_seed_eligible(state, seed))
     drawable = [seed for seed in eligible if seed.weight > 0]
     if not drawable:
         raise NoEligibleSeedError("no eligible seed for current game state")
 
-    remaining = drawable
+    last_played: dict[str, int] = {}
+    for entry in state.chronicle:
+        if not entry.event_id.startswith("core."):
+            last_played[entry.event_id] = max(
+                entry.turn, last_played.get(entry.event_id, 0)
+            )
+
+    unplayed = [seed for seed in drawable if seed.id not in last_played]
+    if unplayed:
+        remaining = unplayed
+    else:
+        oldest_turn = min(last_played[seed.id] for seed in drawable)
+        remaining = [seed for seed in drawable if last_played[seed.id] == oldest_turn]
+
     chosen: list[SeedEvent] = []
     take = min(max_candidates, len(remaining))
     for _ in range(take):
