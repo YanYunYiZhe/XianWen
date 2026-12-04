@@ -14,9 +14,9 @@ B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D �
 
 B 负责校验清单和 UI 的 ID、版本一致性，以及字段类型、未知字段、重复 ID、未登记地点和无效引用。同名面板或行动可以出现在不同插件中，宿主通过插件 ID 区分。
 
-宿主按本局显式名单调用 v2 加载器。两份人物声明都缺失时按事件插件处理；只提供一份或校验失败时，整个插件进入 `registry.errors`，包括该插件的事件。人物状态字段支持整数、字符串和布尔值，公开文本字段为 `name`、`subtitle`、`location_name`、`quest_status`，公开数值字段为 `affinity`。详情页可以用 `kind: "text"` 展示 `quest_status` 的声明值。场景通过 `location_ids` 提供当局已登记地点集合，省略时使用基础地点。
+宿主按本局显式名单调用 v2 加载器。两份人物声明都缺失时按事件插件处理；只提供一份或校验失败时，整个插件进入 `registry.errors`，包括该插件的事件。人物状态字段支持整数、字符串和布尔值，公开文本字段为 `name`、`subtitle`、`location_name`、`quest_status`，公开数值字段为 `affinity`。场景通过 `location_ids` 提供当局已登记地点集合，省略时使用基础地点。
 
-C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。宿主从本局已登记的地点读取显示名，前端直接渲染。C2 任务状态采用宿主显式公开字段，例如 `quest_status` 由宿主把经过校验的任务阶段转为可展示文字。首轮白名单暂不接收该字段。
+C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。宿主从本局已登记的地点读取显示名，前端直接渲染。C2 可声明 `{ "key": "quest_status", "label": "任务状态", "kind": "text" }`。插件须在 `state_defaults` 声明字符串类型的 `quest_status`，面板直接展示当前值，例如 `accepted`。
 
 ### 交谈条件和变更
 
