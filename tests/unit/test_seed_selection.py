@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 
 from xianwen.core import (
+    ChronicleEntry,
     Condition,
     GameState,
     NarrativeBrief,
@@ -93,6 +94,25 @@ def _make_state(
         ),
         world=world,
     )
+
+
+def _with_history(state: GameState, *played: tuple[str, int]) -> GameState:
+    entries = tuple(
+        ChronicleEntry(
+            id=f"chronicle.{turn}.{event_id}",
+            turn=turn,
+            year=turn,
+            event_id=event_id,
+            choice_id="stay",
+            location_id=state.player.location_id,
+            involved_character_ids=(),
+            summary="已完成选择",
+            applied_effects=(),
+            summary_source="fallback",
+        )
+        for event_id, turn in played
+    )
+    return replace(state, chronicle=entries)
 
 
 def test_wrong_worldline_is_not_eligible() -> None:
@@ -194,6 +214,54 @@ def test_select_includes_base_and_generated_seeds() -> None:
     chosen = select_candidate_seeds(_make_state(), seeds, random.Random(0))
 
     assert {seed.id for seed in chosen} == {"base.morning_training", "ai.run.1"}
+
+
+def test_unplayed_events_take_priority_without_filling_with_old_events() -> None:
+    seeds = tuple(_make_seed(f"base.{name}") for name in ("a", "b", "c"))
+    state = _with_history(_make_state(), ("base.a", 1), ("base.b", 2))
+
+    chosen = select_candidate_seeds(state, seeds, random.Random(0))
+
+    assert [seed.id for seed in chosen] == ["base.c"]
+
+
+def test_oldest_played_event_is_used_when_all_eligible_events_were_played() -> None:
+    seeds = tuple(_make_seed(f"base.{name}") for name in ("a", "b", "c"))
+    state = _with_history(_make_state(), ("base.a", 1), ("base.b", 2), ("base.c", 3))
+
+    chosen = select_candidate_seeds(state, seeds, random.Random(0))
+
+    assert [seed.id for seed in chosen] == ["base.a"]
+
+
+def test_recent_replay_updates_last_played_turn() -> None:
+    seeds = (_make_seed("base.a"), _make_seed("base.b"))
+    state = _with_history(_make_state(), ("base.a", 1), ("base.b", 2), ("base.a", 3))
+
+    chosen = select_candidate_seeds(state, seeds, random.Random(0))
+
+    assert [seed.id for seed in chosen] == ["base.b"]
+
+
+def test_unplayed_event_at_other_location_does_not_block_fallback() -> None:
+    seeds = (
+        _make_seed("base.a"),
+        _make_seed("base.b", location_ids=("base.secret_realm",)),
+    )
+    state = _with_history(_make_state(), ("base.a", 1))
+
+    chosen = select_candidate_seeds(state, seeds, random.Random(0))
+
+    assert [seed.id for seed in chosen] == ["base.a"]
+
+
+def test_unplayed_generated_event_enters_same_priority_pool() -> None:
+    seeds = (_make_seed("base.a"), _make_seed("gen.event.1.1"))
+    state = _with_history(_make_state(), ("base.a", 1))
+
+    chosen = select_candidate_seeds(state, seeds, random.Random(0))
+
+    assert [seed.id for seed in chosen] == ["gen.event.1.1"]
 
 
 def test_same_rng_seed_returns_same_candidates() -> None:
