@@ -20,7 +20,7 @@ from xianwen.plugins import (
     load_seed_plugins,
 )
 from xianwen.plugins.config import CONFIG_FILENAME
-from xianwen.plugins.people import PluginUI
+from xianwen.plugins.people import MeterField, PluginUI
 from xianwen.web.save import PLUGIN_STATE_SCHEMA, PluginMeta
 
 PLUGIN_ROOT_ENV = "XIANWEN_PLUGIN_ROOT"
@@ -140,7 +140,7 @@ def _compatible(stored: PluginMeta, current: PluginMeta) -> bool:
 
 
 def _progress_compatible(plugin: LoadedSeedPlugin, state: GameState) -> bool:
-    """人物进度必须落在当前声明的人物、字段和整数取值内。"""
+    """人物进度必须落在当前声明的人物、字段、类型和计量范围内。"""
     person_plugin = plugin.person
     if person_plugin is None:
         return True
@@ -148,6 +148,11 @@ def _progress_compatible(plugin: LoadedSeedPlugin, state: GameState) -> bool:
     allowed = {
         person.id: frozenset(people.state_defaults) | frozenset(person.state_defaults)
         for person in people.characters
+    }
+    meter_max = {
+        field.key: field.max
+        for field in person_plugin.ui.panel.fields
+        if isinstance(field, MeterField)
     }
     for record in state.world.dynamic.plugin_states:
         if record.plugin_id != plugin.id:
@@ -158,14 +163,32 @@ def _progress_compatible(plugin: LoadedSeedPlugin, state: GameState) -> bool:
         fields = allowed.get(person_id)
         if fields is None or field not in fields:
             return False
-        if type(record.value) is not int:
+        expected = type(people.state_defaults[field])
+        if type(record.value) is not expected:
             return False
+        maximum = meter_max.get(field)
+        if maximum is not None:
+            value = record.value
+            if not isinstance(value, int) or isinstance(value, bool):
+                return False
+            if not 0 <= value <= maximum:
+                return False
     return True
 
 
 def _default_enabled(root: Path) -> frozenset[str] | None:
-    """静态默认名单；配置缺失或非法时表示全部启用。"""
+    """静态默认名单；配置缺失时全部启用，配置非法时不预勾选。"""
     try:
         return load_plugin_config(root / CONFIG_FILENAME).enabled
     except PluginConfigError:
-        return None
+        return frozenset()
+
+
+def plugin_config_error(root: Path | None = None) -> str | None:
+    """插件启停配置非法时的提示，避免静默预勾选全部插件。"""
+    target = plugin_root() if root is None else root
+    try:
+        load_plugin_config(target / CONFIG_FILENAME)
+    except PluginConfigError:
+        return "插件启停配置 plugins.toml 无效，未预勾选任何插件，请手动选择。"
+    return None

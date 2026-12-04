@@ -44,6 +44,7 @@ from xianwen.web.plugins import (
     current_meta,
     effective_plugins,
     load_registry,
+    plugin_config_error,
     plugin_options,
     visible_entries,
 )
@@ -92,7 +93,9 @@ _ACTION_STATUS = {
 def index(request: Request) -> HTMLResponse:
     """渲染开始页；勾选项只作用于新游戏。"""
     return templates.TemplateResponse(
-        request, "index.html", {"plugin_options": plugin_options()}
+        request,
+        "index.html",
+        {"plugin_options": plugin_options(), "plugin_error": plugin_config_error()},
     )
 
 
@@ -452,7 +455,11 @@ def _render_broken_save(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "index.html",
-        {"error": "存档格式无效，请重新开始游戏。", "plugin_options": plugin_options()},
+        {
+            "error": "存档格式无效，请重新开始游戏。",
+            "plugin_options": plugin_options(),
+            "plugin_error": plugin_config_error(),
+        },
         status_code=400,
     )
 

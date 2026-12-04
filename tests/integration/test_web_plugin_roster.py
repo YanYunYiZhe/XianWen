@@ -301,6 +301,51 @@ def test_invalid_progress_keeps_entry_and_hides_plugin(client: TestClient) -> No
     assert "不兼容" in panel.text
 
 
+@pytest.mark.parametrize("value", [-1, 99, True])
+def test_out_of_range_or_mistyped_progress_hides_plugin(
+    client: TestClient, value: object
+) -> None:
+    page = _start(client, "alan-example")
+    document = _document(page)
+    entry = document["plugin_state"]["alan-example"]
+    entry["version"] = "0.0.9"
+    entry["character_state"] = {"alan-example.alan": {"affinity": value}}
+
+    resumed = client.post("/game/resume", data={"save": json.dumps(document)})
+
+    assert resumed.status_code == 200
+    assert "人物系统" not in resumed.text
+    saved = _document(resumed.text)["plugin_state"]["alan-example"]
+    assert saved["version"] == "0.0.9"
+    assert saved["character_state"]["alan-example.alan"]["affinity"] == value
+
+    panel = client.post(
+        "/game/panel",
+        data={
+            "save": _hidden(resumed.text),
+            "plugin_id": "alan-example",
+            "panel_id": "people",
+        },
+    )
+    assert panel.status_code == 404
+    assert "不兼容" in panel.text
+
+
+def test_invalid_static_config_warns_and_preselects_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "plugins"
+    shutil.copytree(FIXTURE_ROOT / "alan-example", root / "alan-example")
+    (root / "plugins.toml").write_text("enabled = 123\n", encoding="utf-8")
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(root))
+    client = TestClient(app)
+
+    page = client.get("/").text
+
+    assert "plugins.toml 无效" in page
+    assert not _checked(page, "alan-example")
+
+
 def test_missing_plugin_root_reports_missing_reason(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
