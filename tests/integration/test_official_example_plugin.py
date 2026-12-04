@@ -2,20 +2,23 @@
 
 对应任务书 §6.4。插件目录为仓库内 ``plugins/official-example``，
 加载器与 v2 内容注册已合入 develop；禁用配置（M4，PR #13）已开放，
-用例 2 已按显式 ``enabled`` 名单实现；存档恢复（M2/D3）尚未开放，
-用例 4 保持 skip，不伪造运行成功结果。
+用例 2 按显式 ``enabled`` 名单断言并补一次基础回合结算；存档恢复
+（M2/D3，PR #24）已开放，用例 4 通过 ``web.save`` 验证插件锁定名单、
+安装 meta 与事件后核心状态的存档往返；坏插件用例同样走一次基础回合。
 """
 
 from pathlib import Path
+from random import Random
 
-import pytest
-
-from xianwen.core.events.base_content import MORNING_TRAINING
-from xianwen.core.events.narrative import render_fallback_event
-from xianwen.core.events.seed_turn import apply_seed_choice
-from xianwen.core.events.selection import is_seed_eligible
-from xianwen.core.events.start import start_new_game
+from xianwen.core import (
+    apply_seed_choice,
+    prepare_turn,
+    render_fallback_event,
+    start_new_game,
+    submit_choice,
+)
 from xianwen.plugins import load_seed_plugin, load_seed_plugins
+from xianwen.web.save import PluginMeta, dump_save, load_save_document
 
 PLUGIN_DIR = Path(__file__).resolve().parents[2] / "plugins" / "official-example"
 
@@ -44,6 +47,22 @@ fallback_label = "收好继续赶路"
 fallback_result_text = "你没有停留，继续向前。"
 effect = { cultivation_delta = 0 }
 """
+
+
+def _play_one_base_turn() -> None:
+    """用 ``xianwen.core`` 公开入口走一次基础事件的准备、选择与结算。
+
+    禁用或隔离插件后，核心内置种子仍可完成完整回合，证明基础游戏可继续。
+    """
+    locked = prepare_turn(start_new_game(), Random(1))
+    assert locked.pending is not None
+    result = submit_choice(
+        locked,
+        locked.pending.seed_id,
+        locked.pending.choices[0].choice_id,
+        locked.pending.prepared_version,
+    )
+    assert result.state.world.core.turn == 2
 
 
 def test_plugin_event_registered_when_enabled() -> None:
@@ -76,6 +95,10 @@ def test_plugin_event_excluded_when_disabled() -> None:
     # 空名单会禁用目录内全部插件；只断言目标插件在禁用集合中，不假设元组唯一。
     assert "official-example" in empty_registry.disabled
     assert empty_registry.missing == ()
+
+    # 禁用全部插件后，核心基础事件仍能完成一次“准备→选择→结算”，
+    # 证明禁用插件不会让基础游戏停摆（走 xianwen.core 公开入口）。
+    _play_one_base_turn()
 
     # 显式只启用 official-example：正常加载，disabled/missing 均为空。
     enabled_registry = load_seed_plugins(
@@ -128,8 +151,42 @@ def test_plugin_event_completes_state_transition() -> None:
 
 
 def test_plugin_state_survives_save_reload() -> None:
-    """§6.4-4: 保存并重新加载后，插件标识和必要状态仍存在。"""
-    pytest.skip(reason="等待 M2 私有状态与 D 的存档迁移开放")
+    """§6.4-4: 保存并重新加载后，插件标识和必要状态仍存在。
+
+    #24 嵌套存档已开放：``dump_save`` 把本局锁定名单与安装 meta 写入
+    ``plugin_state``，``load_save_document`` 恢复名单；official-example 是
+    纯事件插件（无人物私有进度），即使 ``character_state`` 为空，名单条目
+    仍保留，事件选择后的核心状态（修为、事件簿）也一并恢复。
+    """
+    seed = load_seed_plugin(PLUGIN_DIR).events[0]
+    state = start_new_game()
+
+    rendered = render_fallback_event(seed)
+    result = apply_seed_choice(
+        state,
+        seed,
+        rendered,
+        "talk",
+        expected_version=state.world.core.state_version,
+    )
+    assert result.state.player.cultivation == 1
+
+    save_text = dump_save(
+        result.state,
+        {"official-example": PluginMeta(version="0.2.0", api_version="2")},
+    )
+    loaded = load_save_document(save_text)
+
+    # 插件启用标识（本局锁定名单与安装 meta）经存档恢复。
+    assert "official-example" in loaded.plugins
+    meta = loaded.plugins["official-example"]
+    assert meta.version == "0.2.0"
+    assert meta.api_version == "2"
+    assert meta.state_schema == 1
+
+    # 事件选择后的必要核心状态保留。
+    assert loaded.state.player.cultivation == 1
+    assert loaded.state.chronicle[-1].event_id == seed.id
 
 
 def test_broken_plugin_does_not_crash_base_game(tmp_path: Path) -> None:
@@ -155,6 +212,5 @@ def test_broken_plugin_does_not_crash_base_game(tmp_path: Path) -> None:
     assert registry.errors[0].plugin_id == "official-example"
     assert [event.id for event in registry.events] == ["road-notes.meet_traveler"]
 
-    # 基础开局不受坏插件影响：基础种子在当前状态仍可进入候选池
-    state = start_new_game()
-    assert is_seed_eligible(state, MORNING_TRAINING)
+    # 坏插件被隔离后，基础游戏仍能完成一次完整回合（准备→选择→结算）。
+    _play_one_base_turn()
