@@ -14,6 +14,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 
 from xianwen.core import (
@@ -23,9 +24,6 @@ from xianwen.core import (
     GameEndedError,
     InvalidSeedTurnError,
     SeedTurnResult,
-    make_turn_rng,
-    prepare_turn,
-    start_new_game,
     submit_choice,
 )
 from xianwen.core.state.game_state import GameState
@@ -38,6 +36,7 @@ from xianwen.plugins import (
     read_person_panel,
 )
 from xianwen.plugins.people import PluginUI
+from xianwen.web.model import prepare_web_turn, start_web_game
 from xianwen.web.panel import PanelViewError, build_panel_view
 from xianwen.web.plugins import (
     compatible_ids,
@@ -104,8 +103,7 @@ async def start_game(request: Request) -> HTMLResponse:
     """创建新游戏并准备第一回合；开局勾选即本局锁定名单。"""
     form = await request.form()
     registry = load_registry(enabled=_selected_plugins(form))
-    state = start_new_game()
-    state = prepare_turn(state, make_turn_rng(state))
+    state = await run_in_threadpool(prepare_web_turn, start_web_game())
     return _render_turn(request, state, _plugin_meta(registry))
 
 
@@ -166,7 +164,7 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
         return _render_ending(request, state)
 
     try:
-        state = prepare_turn(state, make_turn_rng(state))
+        state = prepare_web_turn(state)
     except GameEndedError:
         return _render_ending(request, state)
     return _render_turn(request, state, loaded.plugins)
