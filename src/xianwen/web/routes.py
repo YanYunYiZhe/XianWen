@@ -578,14 +578,17 @@ def _seen_characters(state: GameState, registry: SeedPluginRegistry) -> tuple[st
     names = {
         character.id: character.name for character in state.world.dynamic.characters
     }
-    interacted = {
-        record.key.rpartition(".")[0] for record in state.world.dynamic.plugin_states
-    }
     for plugin in registry.plugins:
         if plugin.person is None:
             continue
         for person in plugin.person.people.characters:
             names.setdefault(person.id, person.name)
-            if person.id in interacted and person.id not in ids:
+            prefix = person.id + "."
+            if person.id in ids:
+                continue
+            if any(
+                record.key.startswith(prefix)
+                for record in state.world.dynamic.plugin_states
+            ):
                 ids.append(person.id)
     return tuple(names.get(character_id, character_id) for character_id in ids)

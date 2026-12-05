@@ -77,6 +77,47 @@ def test_seen_characters_include_plugin_after_talk(client: TestClient) -> None:
     assert "阿岚" in resumed.text
 
 
+def test_seen_characters_use_chronicle_and_deep_progress_keys(
+    client: TestClient,
+) -> None:
+    from dataclasses import replace
+
+    from xianwen.core import PluginStateRecord, start_new_game
+    from xianwen.core.state.chronicle import ChronicleEntry
+    from xianwen.web.plugins import load_registry
+    from xianwen.web.routes import _seen_characters
+
+    registry = load_registry()
+    entry = ChronicleEntry(
+        id="chronicle.1",
+        turn=1,
+        year=1,
+        event_id="base.morning_training",
+        choice_id="practice",
+        location_id="base.village",
+        involved_character_ids=("alan-example.alan",),
+        summary="",
+        applied_effects=(),
+        summary_source="fallback",
+    )
+    state = start_new_game()
+    dynamic = replace(
+        state.world.dynamic,
+        plugin_states=(
+            PluginStateRecord(
+                plugin_id="alan-example",
+                key="alan-example.alan.quest.status",
+                value="accepted",
+            ),
+        ),
+    )
+    state = replace(
+        state, chronicle=(entry,), world=replace(state.world, dynamic=dynamic)
+    )
+
+    assert _seen_characters(state, registry) == ("阿岚",)
+
+
 def test_start_page_lists_installed_plugins(client: TestClient) -> None:
     page = client.get("/").text
 
