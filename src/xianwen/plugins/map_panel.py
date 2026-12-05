@@ -139,9 +139,7 @@ def read_map_panel(
     }
 
 
-def _local_view(
-    state: GameState, locations: tuple[LocationRecord, ...]
-) -> MapView:
+def _local_view(state: GameState, locations: tuple[LocationRecord, ...]) -> MapView:
     """核心没有地图视图时的等价投影，规则与 PR39 保持一致。"""
     rows: list[MapLocationView] = []
     for place in locations:

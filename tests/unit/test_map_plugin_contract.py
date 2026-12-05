@@ -224,7 +224,12 @@ def test_move_is_refused_after_ending_and_during_pending(tmp_path: Path) -> None
     assert waiting.value.code == "turn_pending"
 
 
-def test_move_without_core_entry_reports_map_unavailable(tmp_path: Path) -> None:
+def test_move_without_core_entry_reports_map_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from xianwen import core as core_package
+
+    monkeypatch.delattr(core_package, "move_player", raising=False)
     _write_map_plugin(tmp_path)
     state = start_new_game()
 
@@ -250,9 +255,7 @@ def test_move_rejects_core_result_that_breaks_the_contract(tmp_path: Path) -> No
 
 def test_unknown_plugin_and_panel_use_panel_errors(tmp_path: Path) -> None:
     _write_map_plugin(tmp_path)
-    registry = load_seed_plugins(
-        tmp_path, enabled=frozenset({_PLUGIN_ID, "absent"})
-    )
+    registry = load_seed_plugins(tmp_path, enabled=frozenset({_PLUGIN_ID, "absent"}))
     state = start_new_game()
 
     with pytest.raises(PluginPanelError) as missing:
@@ -272,12 +275,12 @@ def test_unknown_plugin_and_panel_use_panel_errors(tmp_path: Path) -> None:
         {"kind": "list_detail"},
         {"locations": [{"id": "base.village"}]},
         {"move": {"id": "move", "label": "前往", "result_text": "去{where}"}},
+        {"move": {"id": "move", "label": "前往", "result_text": "去{to_name.foo}"}},
+        {"locations_key": "move"},
         {"locations_key": "panel_id"},
     ],
 )
-def test_bad_map_declaration_is_isolated(
-    tmp_path: Path, panel: dict[str, Any]
-) -> None:
+def test_bad_map_declaration_is_isolated(tmp_path: Path, panel: dict[str, Any]) -> None:
     overrides = {key: value for key, value in panel.items() if value is not None}
     document = _ui_doc(**overrides)
     if panel.get("data_source", "") is None:
@@ -394,9 +397,7 @@ def test_core_map_interface_is_used_when_present(
             current_location_id=state.player.location_id, locations=tuple(places)
         )
 
-    def fake_move(
-        state: Any, target_location_id: str, *, expected_version: int
-    ) -> Any:
+    def fake_move(state: Any, target_location_id: str, *, expected_version: int) -> Any:
         calls.append((target_location_id, expected_version))
         return SimpleNamespace(
             state=_move(

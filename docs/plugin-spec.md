@@ -328,7 +328,7 @@ plugins/<plugin-id>/
 ### 13.2 插件不拥有的东西
 
 - **地点表**：地点只来自核心（基础地点加本局已登记地点）。面板声明里出现 `locations` 之类的表会被拒绝。
-- **当前位置与版本**：由宿主任职读取 `GameState`，插件拿不到写入口。
+- **当前位置与版本**：由宿主读取 `GameState`，插件拿不到写入口。
 - **移动规则**：路线、旅费、邻接限制本轮都不存在；前往任何已登记地点都由核心判定是否允许。
 
 ### 13.3 宿主投影（宿主填数据，插件只提供键名）
@@ -360,6 +360,8 @@ plugins/<plugin-id>/
 
 ### 13.4 移动请求与错误
 
+Web 复用 `POST /game/plugins/actions`，请求仍为 `{save, request}`。其中 `request.target_id` 是地点 ID。宿主根据面板声明分派到地图，并把目标字段映射为下方 Python 接口的 `target_location_id`。
+
 ```json
 {
   "plugin_id": "map-example",
@@ -390,4 +392,3 @@ plugins/<plugin-id>/
 - `api_version = "2"`，与人物插件同一套加载器、同一份启动名单。
 - 现有人物插件与纯事件插件不受影响：`LoadedSeedPlugin.person` 语义不变，地图插件写入新字段 `map_plugin`。
 - 地图插件不写 `plugin_states`，因此不需要 `state_schema`；存档里的插件条目仍按安装版本记录。
-

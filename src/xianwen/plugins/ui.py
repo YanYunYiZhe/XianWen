@@ -12,9 +12,9 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
+from string import Formatter
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -28,12 +28,11 @@ NonNegative = Annotated[int, Field(ge=0)]
 
 # 面板结果里由宿主填写的保留键，插件不得占用。
 RESERVED_PANEL_KEYS = frozenset(
-    {"plugin_id", "panel_id", "state_version", "data_source"}
+    {"plugin_id", "panel_id", "state_version", "data_source", "title", "move"}
 )
 
 # 地图行动结果文案允许使用的占位符。
 MAP_RESULT_FIELDS = frozenset({"from_name", "to_name"})
-_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 
 
 class Declaration(BaseModel):
@@ -134,9 +133,7 @@ class MapPlugin:
         return panel
 
 
-def load_plugin_ui(
-    directory: Path, *, plugin_id: str, version: str
-) -> PluginUI | None:
+def load_plugin_ui(directory: Path, *, plugin_id: str, version: str) -> PluginUI | None:
     """读取并校验 ui.json；没有 ui.json 时返回 None。"""
     ui_file = directory / "ui.json"
     if not ui_file.exists():
@@ -166,8 +163,14 @@ def validate_map_panel(panel: MapPanel, plugin_id: str) -> None:
     keys = (panel.locations_key, panel.current_key, panel.blocked_key)
     if len(set(keys)) != len(keys) or set(keys) & RESERVED_PANEL_KEYS:
         raise PluginLoadError(plugin_id, "invalid map panel field key")
-    placeholders = set(_PLACEHOLDER.findall(panel.move.result_text))
-    if placeholders - MAP_RESULT_FIELDS:
+    try:
+        parts = tuple(Formatter().parse(panel.move.result_text))
+    except ValueError as exc:
+        raise PluginLoadError(plugin_id, "invalid map result template") from exc
+    if any(
+        field is not None and (field not in MAP_RESULT_FIELDS or spec or conversion)
+        for _, field, spec, conversion in parts
+    ):
         raise PluginLoadError(plugin_id, "invalid map result placeholder")
 
 
