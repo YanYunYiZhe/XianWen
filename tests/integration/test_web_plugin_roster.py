@@ -438,4 +438,35 @@ def test_second_person_plugin_needs_no_page_change(
         },
     )
     assert action.status_code == 200
-    assert action.json()["view"]["items"][0]["values"][0]["value"] == 2
+    mu_result = action.json()
+    assert mu_result["view"]["items"][0]["values"][0]["value"] == 2
+    mu_save = json.loads(mu_result["save"])["plugin_state"]
+    assert mu_save["mu-example"]["character_state"] == {
+        "mu-example.mu": {"affinity": 2}
+    }
+    assert mu_save["alan-example"]["character_state"] == {}
+
+    alan_action = client.post(
+        "/game/plugins/actions",
+        json={
+            "save": mu_result["save"],
+            "request": {
+                "plugin_id": "alan-example",
+                "panel_id": "people",
+                "action_id": "talk",
+                "target_id": "alan-example.alan",
+                "expected_version": mu_result["state_version"],
+            },
+        },
+    )
+    assert alan_action.status_code == 200
+    alan_save = alan_action.json()["save"]
+    expected_plugins = json.loads(alan_save)["plugin_state"]
+    assert expected_plugins["mu-example"] == mu_save["mu-example"]
+    assert expected_plugins["alan-example"]["character_state"] == {
+        "alan-example.alan": {"affinity": 3, "talked_year": 1}
+    }
+
+    resumed = client.post("/game/resume", data={"save": alan_save})
+    assert resumed.status_code == 200
+    assert _document(resumed.text)["plugin_state"] == expected_plugins
