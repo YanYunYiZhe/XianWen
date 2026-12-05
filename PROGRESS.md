@@ -9,7 +9,7 @@
 
 ## 下一步
 - 由 E 审核模型参数、预算及后备兼容，用户可在配置 Key 的本地会话新开局测试连贯后续。
-- 正在推送本分支并创建目标为 develop 的 Draft PR，明确依赖尚未合并的 PR34；PR34 合入后同步并复测。
+- 已推送并创建 Draft PR36：https://github.com/YanYunYiZhe/XianWen/pull/36 ，目标 develop，依赖 PR34；PR34 合入后同步并复测。
 - 后续补生成地点进入/返回路径，以及正式人物任务、图鉴与用量界面。
 
 ## 已知问题
