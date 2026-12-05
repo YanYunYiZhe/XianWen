@@ -346,6 +346,23 @@ def test_invalid_static_config_warns_and_preselects_nothing(
     assert not _checked(page, "alan-example")
 
 
+def test_invalid_config_without_plugins_starts_base_game(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "plugins"
+    root.mkdir()
+    (root / "plugins.toml").write_text("enabled = 123\n", encoding="utf-8")
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(root))
+    client = TestClient(app)
+
+    assert "plugins.toml 无效" in client.get("/").text
+
+    response = client.post("/game/start")
+
+    assert response.status_code == 200
+    assert _document(response.text)["plugin_state"] == {}
+
+
 def test_missing_plugin_root_reports_missing_reason(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
