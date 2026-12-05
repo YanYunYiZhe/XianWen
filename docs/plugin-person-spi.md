@@ -1,14 +1,16 @@
 # 人物插件 SPI 草案
 
-B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D 实现通用渲染与存档。本文定义首轮交谈的契约。v2 加载器已支持人物声明，Web 可以调用宿主面板查询。HTTP 路由、行动写入和新版读档仍待联调。
+B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D 实现通用渲染与存档。本文定义首轮交谈（C1）与任务链（C2）的契约。v2 加载器、宿主面板查询、`/game/panel` 与 `/game/plugins/actions` 的 HTTP 路由、行动写入和新版读写档均已落地；C2 的任务字段与关系事件门控随 `alan-example` 0.2.0 实装。
 
 [阿岚 JSON 样例](examples/alan-plugin-spi.json) 包含声明、面板、行动请求、响应业务字段及存档片段。D 可以用 `ui` 与 `panel_before` 渲染首屏。`talk_success` 用于面板和表单的测试，完整 HTTP 响应另含 Web 生成的 `save` 字段。`annual_form_after_talk.expected_version` 演示 D 应替换的年度表单版本，`http_status_examples` 给出常见示例响应的 HTTP 状态。
 
+样例已同步到 `0.2.0` / `state_schema = 2`：`people` 与 `ui` 取自 `plugins/alan-example/` 的实际声明，`panel_before` 与 `talk_success.view` 由当前代码投影生成，`save_fragment` 的四个任务字段与 `talk_success.view` 描述同一份状态。样例里的 `event_gates` 留空（只保留 `meet` 事件），关系事件门控的完整写法见 `plugins/alan-example/content/people.json`。该 JSON 同时是 `tests/unit/test_person_plugin.py` 与 `tests/integration/test_web_panel.py` 的回归夹具。
+
 ## 1. 插件作者提供的文件
 
-- 正式插件示例以 `plugins/alan-example/` 为目录，清单 ID 为 `alan-example`，人物 ID 为 `alan-example.alan`。
-- 根目录 `plugin.toml` 沿用 v2 的 `[plugin]` 四个字段，版本示例为 `version = "0.1.0"`、`api_version = "2"`。`content/events.toml` 沿用已有的种子事件格式，当前加载器要求至少一个合法事件。 [插件作者说明](plugin-spec.md)
-- `content/people.json` 使用样例的 `people` 对象。`state_schema` 是私有进度的正整数版本，首版为 `1`。顶层 `state_defaults` 声明每个人物的初始字段及类型；`characters[].state_defaults` 可覆盖同名同类型字段，禁止新增键。默认值只用于新建进度，恢复已有进度时按其存档版本校验。
+- 正式插件示例以 `plugins/alan-example/` 为目录，清单 ID 为 `alan-example`，人物 ID 为 `alan-example.alan`。该示例当前为 `version = "0.2.0"`、`state_schema = 2`（C1 首版为 `0.1.0` / `1`）。
+- 根目录 `plugin.toml` 沿用 v2 的 `[plugin]` 四个字段，`api_version = "2"`。`content/events.toml` 沿用已有的种子事件格式，当前加载器要求至少一个合法事件。 [插件作者说明](plugin-spec.md)
+- `content/people.json` 使用样例的 `people` 对象。`state_schema` 是私有进度的正整数版本。顶层 `state_defaults` 声明每个人物的初始字段及类型；`characters[].state_defaults` 可覆盖同名同类型字段，禁止新增键。默认值只用于新建进度，恢复已有进度时按其存档版本校验。把结构版本从 `1` 提到 `2` 后，未提供迁移规则的旧档按「保留原档条目、隐藏插件入口」处理，不静默降级。
 - `ui.json` 位于插件根目录，使用样例的 `ui` 对象。UI 由此文件声明。`plugin.toml` 保持原有清单字段。`entry.slot` 首版枚举为 `game.navigation`。`entry.order` 为可选非负整数，默认 `100`；同一 slot 按 `order` 升序，再按 `plugin_id`、`entry.id` 的字典序排序。
 - `entry.id` 与 `panel.id` 一致。`list_detail` 按 `items_key` 读取列表，按 `primary_key`、`secondary_key` 和 `fields` 渲染选中人物的详情。字段支持 `text` 和 `meter`，`meter.max` 为正整数。`panel.actions[].id` 绑定本插件行动，`style` 取 `primary` 或 `secondary`。D 将所有声明文本按纯文本渲染。
 
@@ -16,7 +18,7 @@ B 负责校验清单和 UI 的 ID、版本一致性，以及字段类型、未�
 
 宿主按本局显式名单调用 v2 加载器。两份人物声明都缺失时按事件插件处理；只提供一份或校验失败时，整个插件进入 `registry.errors`，包括该插件的事件。人物状态字段支持整数、字符串和布尔值，公开文本字段为 `name`、`subtitle`、`location_name`、`quest_status`，公开数值字段为 `affinity`。场景通过 `location_ids` 提供当局已登记地点集合，省略时使用基础地点。
 
-C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。宿主从本局已登记的地点读取显示名，前端直接渲染。C2 可声明 `{ "key": "quest_status", "label": "任务状态", "kind": "text" }`。插件须在 `state_defaults` 声明字符串类型的 `quest_status`，面板直接展示当前值，例如 `accepted`。
+C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。宿主从本局已登记的地点读取显示名，前端直接渲染。C2 可声明 `{ "key": "quest_status", "label": "任务状态", "kind": "text" }`。插件须在 `state_defaults` 声明字符串类型的 `quest_status`，面板直接展示当前值。平台不做枚举映射，取值由插件自定并原样显示；`alan-example` 0.2.0 使用中文 `未接下` / `已接下` / `已完成`，避免面板上出现裸英文。
 
 ### 交谈条件和变更
 
@@ -27,7 +29,9 @@ C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。�
 ### 任务奖励和后续事件
 
 - 用 `state_int_gte`、`state_str_eq`、`state_bool_eq` 读取目标人物的整数、字符串和布尔字段，均须声明 `key`、`value` 与 `reason`。`year_gte` 直接比较核心年份，须声明正整数 `value` 和 `reason`。
-- 用 `set_str` 和 `set_bool` 提交同类型字段的新值。任务阶段可从 `none` 改为 `accepted`，已有任务完成时改为 `done`。交付好感变化仍用 `increment_int`，必须在公开好感条允许的范围内。
+- 用 `set_str` 和 `set_bool` 提交同类型字段的新值。`alan-example` 的任务链用四个字段承担：`quest_status`（字符串，`未接下` → `已接下` → `已完成`）、`quest_accepted_year`（整数，接委托那年的核心年份）、`delivered_year`（整数，交还药篓那年的核心年份）、`reward_claimed`（布尔，领取标记）。状态迁移只发生在这三个行动内：`accept_quest` 写 `已接下` 与当年年份，`deliver_herb` 写 `已完成`、当年年份与 `reward_claimed = true`。
+- **`increment_int` 没有 clamp**。平台按声明的增量直接改值，越界后由存档校验按公开好感条 `meter.max` 判定不兼容，下次读档会隐藏插件入口。因此满好感时的行动不能无条件加好感：要么像 `talk` 那样先加 `state_int_lt` 守卫，要么完全不改好感。`deliver_herb` 采取后者——交付不加好感，好感上限由交谈维持。0.2.0 之前该行动带 `affinity +1`，满好感玩家交付后好感变 6、读档即不可用，已按此规则删除。
+- 任务行动的条件顺序按「地点 → 领取标记 → 是否已接下 → 年份」排列，`deliver_herb` 即 `at_target_location` → `reward_claimed == false` → `quest_status == 已接下` → `year_gte 4`。这样重复交付先提示「谢礼已经收过了」，而不是先说年份不够。
 - `standard_effects` 可以省略或为空。修为奖励示例为 `[{"effect_type": "cultivation_delta", "amount": 2}]`，每次行动最多一项，数额只接受整数 1 或 2。领奖条件必须检查领取标记为 `false`，同一个行动必须将该标记置为 `true`。该插件的其他行动也不得把领取标记重置。修为、任务阶段、领取标记与事件簿在同一次核心提交中生效。
 - `people.json` 的可选 `event_gates` 由 `{event_id, target_id, conditions}` 组成，事件来自同插件的 `content/events.toml`，人物来自同插件声明，条件沿用行动语义。事件未结算且满足门槛时可传入核心候选池。留空则保留原事件行为。种子仍遵循地点、年份、权重和灵潮年规则，插件无法指定核心结局。
 
@@ -119,3 +123,10 @@ B3 按存档中的插件 ID 找到当前安装包，按以下规则恢复。
 2. 交谈后看到好感 `3/5`、按钮禁用及原因。同版本重复提交和旧版本重放均无法多加好感。按返回的版本及存档继续提交原年度选项，核心成功结算。
 3. 刷新继续后恢复好感和本年交谈记录；新游戏的勾选变化不影响原存档。模拟缺失或版本不匹配时，验证旧进度仍可保存且基础游戏继续。
 4. A 复核原子提交，C 按样例编写人物，D 按 GET 和 POST 接通用渲染与回合表单。第一轮跑通后排任务、奖励和后续事件的联调。
+
+### 第二轮（C2，已随 0.2.0 实装）
+
+5. 好感达到 `3` 后在青石村口看到可用的「接下委托」；接下后状态列显示 `已接下`，同年再点提示「委托已经接下，不必再问。」。
+6. 推进到第四年秋后回到村口点「交还药篓」：修为 `+2`、状态变 `已完成`、谢礼只能领一次（再点提示「这趟采药的谢礼已经收过了。」）；未到年份时提示「紫芝要到第四年秋后才长成。」。
+7. 关系事件门控：`trust_bond` 在「托付已了结且好感 ≥4」后才进候选池，未完成时不出现。
+8. 满好感回归点：`5/5` 时交付，好感保持 `5`、修为照常 `+2`，读档后插件仍兼容、入口不消失。

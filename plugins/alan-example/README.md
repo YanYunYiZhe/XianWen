@@ -37,6 +37,30 @@ Web 侧可用 `XIANWEN_PLUGIN_ROOT=plugins` 启动后，在顶栏「人物系统
 `tests/integration/test_alan_example_plugin.py` 同时覆盖加载、导航、面板只读投影、
 按钮可用性与 Web 渲染。
 
+## C2 任务链（0.2.0 起）
+
+| 环节 | 行动 / 事件 | 条件 | 效果 |
+| --- | --- | --- | --- |
+| 接委托 | `accept_quest` | 在青石村口、好感 ≥ 3、`quest_status == 未接下` | `quest_status=accepted`，记录 `quest_accepted_year` |
+| 交药篓 | `deliver_herb` | 在青石村口、`reward_claimed == false`、`quest_status == 已接下`、`year_gte 4` | `quest_status=已完成`、`reward_claimed=true`、修为 +2（一次性） |
+| 关系事件 | `alan-example.trust_bond` | 门控：`quest_status == 已完成` 且好感 ≥ 4 | 两选项，`accept_teaching` 修为 +2 / `decline` 0 |
+
+好感只由 `talk` 增长（它带 `affinity < 5` 守卫，天然不会溢出）；任务行动**不加好感**——
+`increment_int` 没有 clamp，好感满 5 再 +1 会让 `_progress_compatible` 判插件不兼容、入口消失。
+
+新增私有字段：`quest_status`(str，取值 未接下 / 已接下 / 已完成)、`quest_accepted_year`(int)、`delivered_year`(int)、`reward_claimed`(bool)。
+因字段集变化，`plugin_version` 升到 `0.2.0`、`state_schema` 升到 `2`：旧存档（schema 1）会按
+`web/plugins.py::_compatible` 判为不兼容，该插件在旧档里跳过注册、基础游戏照常继续（设计如此，不做静默迁移）。
+
+## 作者须知（给后续改这个插件的人）
+
+- **不要原地改已有 `event_id` 的奖励或结果文本。** 宿主的年度待选把 effect 按 `event_id` 在提交时重读
+  （#34 的 P1 已记录该缺陷）；在 0.2.0→0.2.1 这种状态下原地调数值，会让已锁定的旧回合结算出新数字。
+  要调奖励就新增事件 id，或随 `api_version`/`plugin_version` 一起升级。
+- 人物行动的 `standard_effects` 走 `CultivationReward`，`amount` 上限为 2（`ge=1, le=2`）。想要一次给更多，
+  只能拆成多个行动或事件，不能声明 3。
+- `tests/fixtures/plugins/alan-example` 是本插件的副本；改正式内容时同步夹具，否则夹具用例会静默停在旧语义。
+
 ## 边界与后续接线
 
 - 本插件**只声明**入口/面板/字段/按钮与行动的条件、更新；不修改 `core/`，也不写宿主专用页面。
