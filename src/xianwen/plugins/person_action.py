@@ -95,7 +95,7 @@ def prepare_person_action(
     if state.ended:
         raise PluginActionError("game_ended", "本局已结束。")
 
-    panel = character_plugin.ui.panel
+    panel = character_plugin.panel
     if not any(button.id == request.action_id for button in panel.actions):
         raise PluginActionError("invalid_action", "此面板没有该行动。")
     people = character_plugin.people

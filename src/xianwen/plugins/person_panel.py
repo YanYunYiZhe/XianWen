@@ -52,12 +52,32 @@ def list_plugin_ui(registry: SeedPluginRegistry) -> tuple[PluginUI, ...]:
     )
 
 
+def list_plugin_entries(registry: SeedPluginRegistry) -> tuple[PluginUI, ...]:
+    """列出全部导航入口，人物面板与地图面板共用同一条排序规则。
+
+    宿主在还没有地图页面时继续用 ``list_plugin_ui``；接入地图后改用本函数，
+    否则地图插件的入口不会出现在顶栏。
+    """
+    entries: list[PluginUI] = []
+    for plugin in registry.plugins:
+        if plugin.person is not None:
+            entries.append(plugin.person.ui)
+        elif plugin.map_plugin is not None:
+            entries.append(plugin.map_plugin.ui)
+    return tuple(
+        sorted(
+            entries,
+            key=lambda ui: (ui.entry.slot, ui.entry.order, ui.plugin_id, ui.entry.id),
+        )
+    )
+
+
 def read_person_panel(
     registry: SeedPluginRegistry, state: GameState, plugin_id: str, panel_id: str
 ) -> dict[str, object]:
     """从当前快照投影面板。查询不修改游戏或插件状态。"""
     person_plugin = require_person_panel(registry, plugin_id, panel_id)
-    panel = person_plugin.ui.panel
+    panel = person_plugin.panel
     people = person_plugin.people
     actions = {action.id: action for action in people.actions}
     stored = stored_person_state(state, plugin_id)
@@ -116,7 +136,7 @@ def require_person_panel(
             "plugin_unavailable", "本局的人物插件不可用。", reason=reason
         )
     person_plugin = plugin.person
-    if person_plugin is None or person_plugin.ui.panel.id != panel_id:
+    if person_plugin is None or person_plugin.panel.id != panel_id:
         raise PluginPanelError("invalid_panel", "没有找到此人物面板。")
     return person_plugin
 
