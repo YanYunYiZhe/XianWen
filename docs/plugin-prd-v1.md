@@ -57,6 +57,7 @@
 - 存储：`WorldSnapshot.dynamic.plugin_states`（`PluginStateRecord`：`plugin_id`、`key`、JSON scalar）。
 - 读写：结算后写、准备前读；只允许本插件命名空间，不得写玩家或世界权威字段。
 - 展示：宿主已能从人物声明与当前快照生成结构化面板，D 负责接入 Web 并渲染纯文本与通用组件。 [人物插件 SPI](plugin-person-spi.md)
+- 地图面板：同一套 `ui.json` 用 `kind = "map_view"` + `data_source = "map"` 声明；地点、当前位置和不可移动原因由宿主从核心读取，插件不带地点表。移动由宿主调用核心入口，平台只做前置复核与结果契约校验。 [插件契约第 13 节](plugin-spec.md#13-地图插件评审稿2026-12-05)
 - 读档时按接口与进度结构版本判断兼容。安装包版本变化可以保留原进度。插件不可用时保留存档进度，基础内容继续。 [存档兼容规则](plugin-person-spi.md)
 
 ### 3.5 启用与禁用（M4，已实现配置）
@@ -107,6 +108,10 @@
 | 单插件故障隔离 | 坏插件不影响基础事件（已有测试） |
 | 冲突与恢复 | 重复 ID、版本不符、刷新恢复都有测试 |
 | 数据边界 | 插件只写 `plugin_states`；效果经核心校验 |
+| 地图插件可以没有事件和人物 | `ui.json` 只有 `map_view` 面板即可加载并出现在导航里（`tests/unit/test_map_plugin_contract.py`） |
+| 地图数据只来自核心 | 面板投影读核心 `get_map_view`（只遍历 `dynamic.locations`）；插件声明里出现地点表即拒绝 |
+| 移动只走核心 | 插件平台不构造 `GameState`；核心缺入口时 `map_unavailable` 且状态不变 |
+| 人物插件保持兼容 | `plugins/` 下阿岚与 official-example 仍按原格式加载，`person` 语义不变 |
 
 C 的 5 条集成测试（PR #4）对应关系：
 

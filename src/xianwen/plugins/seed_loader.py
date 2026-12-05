@@ -4,6 +4,9 @@ v1 加载器把同一套目录编译成 legacy Event，服务旧网页回合；v
 SeedEvent，由宿主传进 `prepare_turn(state, rng, seeds)` 的 `seeds`。
 文件格式在 v1 基础上增加可选的触发门槛、权重和标签，效果暂时仍只有
 `cultivation_delta`，其余效果留给核心扩展后再加。
+
+插件至少要贡献一种内容：事件、人物，或声明了地图面板的界面。地图插件
+（ui.json 里 `kind = "map_view"`）因此可以没有 events.toml 和 people.json。
 """
 
 from __future__ import annotations
@@ -29,7 +32,8 @@ from xianwen.plugins._toml import (
 )
 from xianwen.plugins.errors import PluginLoadError
 from xianwen.plugins.models import LoadedSeedPlugin
-from xianwen.plugins.people import load_person_plugin
+from xianwen.plugins.people import build_person_plugin, load_people
+from xianwen.plugins.ui import MapPlugin, is_map_ui, load_plugin_ui
 
 _EVENT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _CHOICE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -82,16 +86,29 @@ def load_seed_plugin(
     manifest = read_toml(directory / "plugin.toml", folder_name)
     plugin_id = _manifest_id(manifest, folder_name)
     plugin = _validate_manifest(manifest, directory, plugin_id)
-    document = read_toml(directory / "content" / "events.toml", plugin_id)
-    events = _validate_events(document, plugin_id, reserved_event_ids)
     version = required_text(plugin["version"], "plugin.version", plugin_id)
-    person = load_person_plugin(
+
+    ui = load_plugin_ui(directory, plugin_id=plugin_id, version=version)
+    map_declared = is_map_ui(ui)
+    events = _load_events(
         directory,
+        plugin_id,
+        reserved_event_ids,
+        required=not map_declared,
+    )
+    people = load_people(directory, plugin_id=plugin_id)
+    person = build_person_plugin(
+        ui,
+        people,
         plugin_id=plugin_id,
-        version=version,
         location_ids=_BASE_LOCATION_IDS if location_ids is None else location_ids,
         event_ids=frozenset(event.id for event in events),
     )
+    map_plugin = MapPlugin(ui=ui) if map_declared and ui is not None else None
+    if not events and person is None and map_plugin is None:
+        raise PluginLoadError(
+            plugin_id, "plugin must declare events, people or a map panel"
+        )
     return LoadedSeedPlugin(
         id=plugin_id,
         name=required_text(plugin["name"], "plugin.name", plugin_id),
@@ -99,6 +116,7 @@ def load_seed_plugin(
         api_version=_API_VERSION,
         events=events,
         person=person,
+        map_plugin=map_plugin,
     )
 
 
@@ -140,14 +158,29 @@ def _validate_manifest(
     return plugin
 
 
-def _validate_events(
-    document: dict[str, Any],
+def _load_events(
+    directory: Path,
     plugin_id: str,
     reserved_event_ids: frozenset[str],
+    *,
+    required: bool,
 ) -> tuple[SeedEvent, ...]:
+    """读取 content/events.toml；地图插件可以整份文件都不存在。"""
+    events_path = directory / "content" / "events.toml"
+    if not events_path.is_file():
+        if not required:
+            return ()
+        raise PluginLoadError(plugin_id, "missing events.toml")
+    document = read_toml(events_path, plugin_id)
     reject_unknown(set(document), {"events"}, "events.toml", plugin_id)
     raw_events = document.get("events")
-    if not isinstance(raw_events, list) or not raw_events:
+    if not isinstance(raw_events, list):
+        if not required:
+            return ()
+        raise PluginLoadError(plugin_id, "events.toml must contain at least one event")
+    if not raw_events:
+        if not required:
+            return ()
         raise PluginLoadError(plugin_id, "events.toml must contain at least one event")
 
     events: list[SeedEvent] = []

@@ -6,6 +6,7 @@ from xianwen.core.events.seed import SeedEvent
 from xianwen.core.legacy.models import Event
 from xianwen.plugins.errors import PluginLoadError
 from xianwen.plugins.people import PersonPlugin
+from xianwen.plugins.ui import MapPlugin
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +37,11 @@ class PluginRegistry:
 
 @dataclass(frozen=True, slots=True)
 class LoadedSeedPlugin:
-    """一份编译成新种子回合事件的纯数据插件。"""
+    """一份编译成新种子回合事件的纯数据插件。
+
+    person 与 map_plugin 互斥：人物插件带 people.json，地图插件只有地图面板。
+    事件、人物、地图面板三者至少要有一个，由加载器保证。
+    """
 
     id: str
     name: str
@@ -44,6 +49,7 @@ class LoadedSeedPlugin:
     api_version: str
     events: tuple[SeedEvent, ...]
     person: PersonPlugin | None = None
+    map_plugin: MapPlugin | None = None
 
 
 @dataclass(frozen=True, slots=True)
