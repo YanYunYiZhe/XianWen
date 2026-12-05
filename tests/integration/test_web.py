@@ -466,3 +466,59 @@ def test_ending_memories_do_not_invent_rewards() -> None:
     assert not any(
         "奖励" in text or "亲历" in text for text in _journey_memories(start_new_game())
     )
+
+
+@pytest.mark.parametrize("mode", ["success", "unauthorized", "timeout", "invalid"])
+def test_model_status_is_visible_without_leaking_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    secret = "test-secret-not-for-display"
+    monkeypatch.setenv("XIANWEN_MODEL_API_KEY", secret)
+    monkeypatch.setattr(model, "_sessions", {})
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if mode == "timeout":
+            raise httpx.ReadTimeout(secret)
+        if mode == "unauthorized":
+            return httpx.Response(401, text=secret)
+        candidate = json.loads(json.loads(request.content)["messages"][1]["content"])[
+            "candidates"
+        ][0]
+        payload = (
+            {
+                "seed_id": candidate["seed_id"],
+                "scene_text": "清风拂过山门。",
+                "choices": candidate["choices"],
+            }
+            if mode == "success"
+            else {}
+        )
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"total_tokens": 128},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(payload)},
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
+        monkeypatch.setattr(model, "_client", transport)
+        response = client.post("/game/start", data={"plugin_choice": "1"})
+    assert response.status_code == 200
+    assert secret not in response.text
+    if mode == "success":
+        assert "叙事来源：DeepSeek" in response.text
+        assert "本回合未返回内容提案" in response.text
+    else:
+        assert "叙事来源：后备文本" in response.text
+        assert {
+            "unauthorized": "HTTP 401",
+            "timeout": "模型请求超时",
+            "invalid": "模型输出格式或内容校验未通过",
+        }[mode] in response.text
+    assert "本局已登记生成内容" in response.text
