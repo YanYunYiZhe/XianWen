@@ -48,6 +48,7 @@ from xianwen.web.plugins import (
     current_meta,
     effective_plugins,
     load_registry,
+    locked_plugin_error,
     plugin_config_error,
     plugin_options,
     visible_entries,
@@ -141,13 +142,19 @@ def play_choice(
             status_code=400,
         )
 
+    seeds = collect_turn_seeds(state, loaded.plugins)
+    locked_error = locked_plugin_error(state, loaded.plugins, seeds)
+    if locked_error:
+        return _render_turn(
+            request, state, loaded.plugins, error=locked_error, status_code=409
+        )
     try:
         result = submit_choice(
             state,
             event_id,
             choice_id,
             version,
-            seeds=collect_turn_seeds(state, loaded.plugins),
+            seeds=seeds,
         )
     except (InvalidSeedTurnError, GameEndedError):
         return _render_turn(
@@ -157,7 +164,12 @@ def play_choice(
             error="该选项无效，请重新选择。",
             status_code=400,
         )
-    return _render_result(request, result, loaded.plugins)
+    return _render_result(
+        request,
+        result,
+        loaded.plugins,
+        cultivation_change=result.state.player.cultivation - state.player.cultivation,
+    )
 
 
 @router.post("/game/next", response_class=HTMLResponse)
@@ -179,17 +191,10 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
 
     try:
         seeds = collect_turn_seeds(state, loaded.plugins)
-        if (
-            state.pending is not None
-            and state.pending.seed_id.partition(".")[0] in loaded.plugins
-            and state.pending.seed_id not in {seed.id for seed in seeds}
-        ):
+        locked_error = locked_plugin_error(state, loaded.plugins, seeds)
+        if locked_error:
             return _render_turn(
-                request,
-                state,
-                loaded.plugins,
-                error="当前事件所属插件缺失或不兼容，请恢复插件后继续。",
-                status_code=409,
+                request, state, loaded.plugins, error=locked_error, status_code=409
             )
         state = prepare_web_turn(state, seeds)
     except GameEndedError:
@@ -437,7 +442,11 @@ def _render_turn(
 
 
 def _render_result(
-    request: Request, result: SeedTurnResult, plugins: Mapping[str, PluginMeta]
+    request: Request,
+    result: SeedTurnResult,
+    plugins: Mapping[str, PluginMeta],
+    *,
+    cultivation_change: int,
 ) -> HTMLResponse:
     """渲染本回合结算；结束后直接进入结局页。"""
     state = result.state
@@ -452,15 +461,7 @@ def _render_result(
             "location_name": _location_name(state),
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "plugin_entries": visible_entries(registry, plugins, state),
-            "cultivation_change": sum(
-                effect.amount or 0
-                for entry in state.chronicle
-                if entry.event_id == result.event_id
-                and entry.choice_id == result.choice_id
-                and entry.turn == state.world.core.turn - 1
-                for effect in entry.applied_effects
-                if effect.effect_type == "cultivation_delta"
-            ),
+            "cultivation_change": cultivation_change,
             "result_text": result.result_text,
             "event_id": result.event_id,
             "choice_id": result.choice_id,

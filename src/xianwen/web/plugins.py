@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from xianwen.core import BASE_SEEDS, SeedEvent
+from xianwen.core.events.seed import seed_fingerprint
 from xianwen.core.state.game_state import GameState
 from xianwen.plugins import (
     LoadedSeedPlugin,
@@ -117,7 +118,7 @@ def effective_plugins(
     effective = dict(stored)
     available = compatible_ids(registry, stored, state)
     for plugin in registry.plugins:
-        if plugin.id in available:
+        if plugin.id in available and plugin.id != locked_plugin_id(state, stored):
             effective[plugin.id] = current_meta(plugin)
     return effective
 
@@ -207,3 +208,46 @@ def collect_turn_seeds(
         registry, plugins=tuple(p for p in registry.plugins if p.id in available)
     )
     return (*BASE_SEEDS, *collect_plugin_seeds(registry, state))
+
+
+def locked_plugin_id(state: GameState, stored: Mapping[str, PluginMeta]) -> str | None:
+    pending = state.pending
+    if pending is None:
+        return None
+    if any(
+        item.id == pending.seed_id
+        for item in state.world.dynamic.generated_content.events
+    ):
+        return None
+    if pending.source_plugin_id is not None:
+        return pending.source_plugin_id
+    # 兼容旧 pending：核心事件优先，不把 gen 正式 ID 按前缀归属插件。
+    if pending.seed_id in {
+        seed.id for seed in BASE_SEEDS
+    } or pending.seed_id.startswith("base.foreshadow."):
+        return None
+    prefix = pending.seed_id.partition(".")[0]
+    return prefix if prefix in stored else None
+
+
+def locked_plugin_error(
+    state: GameState, stored: Mapping[str, PluginMeta], seeds: tuple[SeedEvent, ...]
+) -> str | None:
+    plugin_id = locked_plugin_id(state, stored)
+    if plugin_id is None or state.pending is None:
+        return None
+    seed = next(
+        (
+            seed
+            for seed in seeds
+            if seed.id == state.pending.seed_id and seed.source_plugin_id == plugin_id
+        ),
+        None,
+    )
+    if seed is None:
+        return "当前事件所属插件缺失或不兼容，请恢复插件后继续。"
+    if state.pending.seed_fingerprint is None:
+        return "旧事件缺少锁定规则记录，无法安全结算，请保留存档并重新开局。"
+    if state.pending.seed_fingerprint != seed_fingerprint(seed):
+        return "当前事件的插件内容已改变，请恢复锁定时的插件后继续。"
+    return None

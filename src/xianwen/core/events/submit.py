@@ -26,7 +26,7 @@ from xianwen.core.events.foreshadow import (
 )
 from xianwen.core.events.narrative import RenderedChoice, RenderedEvent
 from xianwen.core.events.pool import collect_seed_pool
-from xianwen.core.events.seed import SeedEvent
+from xianwen.core.events.seed import SeedEvent, seed_fingerprint
 from xianwen.core.events.seed_turn import (
     InvalidSeedTurnError,
     SeedTurnResult,
@@ -85,6 +85,10 @@ def submit_choice(
         *TIDE_BY_YEAR.values(),
     )
     seed = _find_seed(pool, pending.seed_id)
+    if pending.seed_fingerprint is not None and (
+        pending.seed_fingerprint != seed_fingerprint(seed)
+    ):
+        raise PendingTurnMismatchError("locked seed content has changed")
     rendered = _rendered_from_pending(pending)
     result = apply_seed_choice(
         state,

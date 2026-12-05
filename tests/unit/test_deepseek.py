@@ -236,6 +236,8 @@ def test_auth_failure_retains_safe_reason_on_later_turns() -> None:
     with httpx.Client(transport=httpx.MockTransport(reject)) as client:
         generator = DeepSeekTurnGenerator(client, "test-key")
         for _ in range(2):
+            generator.content_status = "内容提案已登记"
             prepare_turn(start_new_game(), Random(0), (BASE_SEEDS[0],), generator)
             assert generator.last_error == "模型服务返回 HTTP 401"
+            assert generator.content_status == "本回合未返回内容提案"
     assert len(calls) == 1

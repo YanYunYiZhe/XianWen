@@ -71,6 +71,7 @@ class DeepSeekTurnGenerator:
         return self.tokens >= TOKEN_WARNING
 
     def generate_narrative(self, candidates: tuple[SeedEvent, ...]) -> NarrativeDraft:
+        self.content_status = "本回合未返回内容提案"
         if self.budget_exhausted and self.last_error is not None:
             self.used_model = False
             self._content_draft = None

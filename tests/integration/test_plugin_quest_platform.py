@@ -330,5 +330,5 @@ def test_missing_locked_plugin_preserves_save_and_refuses_effects(
             "expected_version": state.pending.prepared_version,
         },
     )
-    assert response.status_code == 400
+    assert response.status_code == 409
     assert _page_state(response.text) == state

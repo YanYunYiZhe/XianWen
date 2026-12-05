@@ -434,7 +434,10 @@ def test_resume_does_not_refill_empty_plugin_list(
 
 
 def test_result_displays_actual_cultivation_change(client: TestClient) -> None:
-    state = _start_state()
+    seed = next(seed for seed in BASE_SEEDS if seed.id == "base.morning_training")
+    state = prepare_turn(
+        start_new_game(), make_turn_rng(start_new_game()), seeds=(seed,)
+    )
     assert state.pending is not None
     pending = state.pending
     expected = (
@@ -446,6 +449,7 @@ def test_result_displays_actual_cultivation_change(client: TestClient) -> None:
         ).state.player.cultivation
         - state.player.cultivation
     )
+    assert expected > 0
     response = client.post(
         "/game/choice",
         data={
