@@ -385,10 +385,54 @@ def test_resume_ended_save_shows_ending(client: TestClient) -> None:
 
 def test_game_page_has_top_nav(client: TestClient) -> None:
     page = client.post("/game/start").text
-    assert "游历" in page
+    assert "首页" in page
+    assert "游历" not in page
     assert 'id="chronicle-open"' in page
     assert 'id="chronicle-dialog"' in page
     assert "设置" in page
+
+
+def test_start_page_forces_save_write(client: TestClient) -> None:
+    page = client.post("/game/start").text
+
+    assert 'data-force-write="1"' in page
+
+
+def test_resume_page_keeps_save_write_guard(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    resumed = client.post("/game/resume", data={"save": _hidden(page, "save")}).text
+
+    assert 'data-force-write="1"' not in resumed
+
+
+def test_game_page_shows_seen_sections(client: TestClient) -> None:
+    page = client.post("/game/start").text
+
+    assert "足迹" in page
+    assert "青石村口" in page
+    assert "已见人物" in page
+    assert "尚未遇见他人" in page
+
+    result = _choose(client, page).text
+    assert "足迹" in result
+    assert "已见人物" in result
+
+
+def test_seen_characters_prefers_registered_name() -> None:
+    from dataclasses import replace
+
+    from xianwen.core import CharacterRecord, start_new_game
+    from xianwen.plugins import SeedPluginRegistry
+    from xianwen.web.routes import _seen_characters
+
+    state = start_new_game()
+    dynamic = replace(
+        state.world.dynamic,
+        characters=(CharacterRecord(id="base.ferryman", name="渡口老张"),),
+    )
+    state = replace(state, world=replace(state.world, dynamic=dynamic))
+
+    assert _seen_characters(state, SeedPluginRegistry()) == ("渡口老张",)
 
 
 def test_chronicle_lists_choice_and_year_filter(client: TestClient) -> None:

@@ -4,7 +4,7 @@
 {% block body_class %}page-game{% endblock %}
 
 {% block topnav %}
-<a class="nav-link" href="/">游历</a>
+<a class="nav-link" href="/">首页</a>
 <button class="nav-link" type="button" id="chronicle-open">事件簿</button>
 {% for entry in plugin_entries %}
 <form class="nav-form" method="post" action="/game/panel">
@@ -51,12 +51,30 @@
   <aside class="panel region-panel">
     <p class="panel-title">云州见闻</p>
     <p class="region">{{ location_name }}</p>
-    <p class="muted">山雨欲来，灵潮将至。</p>
-    <ul class="news">
-      <li><span class="when">灵潮初起</span>北矿久无人顾，矿脉深处时闻异响。</li>
-      <li><span class="when">村口</span>货郎说，山中近来多了些生面孔。</li>
-    </ul>
-    <p class="muted">见闻暂为静态占位，待世界事件接入。</p>
+    <section class="side-section">
+      <h3>足迹</h3>
+      {% if seen_locations %}
+      <ul class="tags">
+        {% for name in seen_locations %}
+        <li>{{ name }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">尚未离开起点。</p>
+      {% endif %}
+    </section>
+    <section class="side-section">
+      <h3>已见人物</h3>
+      {% if seen_characters %}
+      <ul class="tags">
+        {% for name in seen_characters %}
+        <li>{{ name }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">尚未遇见他人。</p>
+      {% endif %}
+    </section>
   </aside>
 </div>
 {% endblock %}
