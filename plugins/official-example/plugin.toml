@@ -1,0 +1,5 @@
+[plugin]
+id = "official-example"
+name = "官方示例插件"
+version = "0.2.0"
+api_version = "2"
