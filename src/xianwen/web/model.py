@@ -55,4 +55,3 @@ def prepare_web_turn(
         return prepare_turn(state, rng, seeds=seeds)
     with session.lock:
         return prepare_turn(state, rng, seeds=seeds, generator=session.generator)
-
