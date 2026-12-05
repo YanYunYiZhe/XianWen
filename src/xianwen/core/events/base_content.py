@@ -677,6 +677,214 @@ FORESHADOW_PAYOFF = SeedEvent(
     tags=("mist",),
 )
 
+# 普通年度扩展：年份门槛逐步开放，不抢占三个固定灵潮年。
+VILLAGE_ROPE = SeedEvent(
+    id="base.village_rope",
+    category="social",
+    fallback_scene_text=(
+        "井台的麻绳磨断了一股，挑水老人正拿细绳接头。"
+        "他请你扶住辘轳，又提醒你：用蛮力只会把绳子绷断。"
+    ),
+    ai_prompt=(
+        "描写井台换绳与调匀呼吸的过程，奖励来自实际练习，不许许诺物品或人情值。"
+    ),
+    narrative_brief=NarrativeBrief(
+        premise="玩家在村口帮忙更换井绳，以匀力和呼吸完成劳作。",
+        tone="朴素、有人情味。",
+        required_beats=("井绳磨损", "匀力与蛮力的区别", "留下帮忙或继续赶路"),
+        allowed_improvisation=("井水声和麻绳触感",),
+        forbidden_content=("不得修改效果", "不得新增人物关系数值或物品奖励"),
+    ),
+    choices=(
+        SeedChoice(
+            id="steady_the_rope",
+            fallback_label="调匀呼吸，帮着慢慢换绳",
+            result_hint="劳作中练习匀力，修为 +1",
+            fallback_result_text=(
+                "你随辘轳起落调匀呼吸，绳结终于稳住，行气也比先前顺畅。修为 +1。"
+            ),
+            effects=_cultivation_delta(1),
+        ),
+        SeedChoice(
+            id="pull_by_force",
+            fallback_label="抢着猛拉，尽快换完",
+            result_hint="蛮力扰乱气息，修为损耗按实际结算",
+            fallback_result_text=(
+                "你猛然发力，断股勒进掌心，气息也被带乱，只好停手调息。"
+            ),
+            effects=_cultivation_delta(-1),
+        ),
+        SeedChoice(
+            id="leave_the_well",
+            fallback_label="提醒老人小心，先行离开",
+            result_hint="错过一次劳作练习，修为不变",
+            fallback_result_text=(
+                "你提醒老人别独自提重桶便离开，换绳的机会留给了后来人。修为不变。"
+            ),
+        ),
+    ),
+    worldline_id="base.main",
+    stage="opening",
+    location_ids=(VILLAGE_ID,),
+    required_state=StateRequirement(min_year=2),
+    tags=("village", "practice"),
+)
+
+BREATHING_REFINEMENT = SeedEvent(
+    id="base.breathing_refinement",
+    category="training",
+    fallback_scene_text=(
+        "几年的吐纳已有些根底，你却总在收功时胸口发紧。"
+        "今日石坪无人，你可以花时间重练最慢的一段，也可以强催气息试着多走一周。"
+    ),
+    ai_prompt=("描写已有根基后的吐纳取舍，强调耐心练习与强催的后果，不写突破。"),
+    narrative_brief=NarrativeBrief(
+        premise="修为已有根底，玩家选择打磨收功细节或强催气息。",
+        tone="专注、克制。",
+        required_beats=("收功时的滞涩", "慢练与强催的取舍"),
+        allowed_improvisation=("呼吸与石坪上的影子",),
+        forbidden_content=("不得改奖励", "不得写境界突破或获得新功法"),
+    ),
+    choices=(
+        SeedChoice(
+            id="rebuild_the_rhythm",
+            fallback_label="放慢吐纳，重新打磨收功",
+            result_hint="耐心练稳已有功底，修为 +2",
+            fallback_result_text=(
+                "你舍去求快的念头，反复练习收功，直到胸口的滞涩渐渐散去。修为 +2。"
+            ),
+            effects=_cultivation_delta(2),
+        ),
+        SeedChoice(
+            id="force_the_cycle",
+            fallback_label="强催气息，多走一周",
+            result_hint="强催打乱气息，修为 -1",
+            fallback_result_text=(
+                "你把气息推得太急，旧日的滞涩反倒更重，只得退回基础调息。"
+            ),
+            effects=_cultivation_delta(-1),
+        ),
+        SeedChoice(
+            id="pause_the_practice",
+            fallback_label="暂且收功，放弃这次精练",
+            result_hint="避开强催，也放弃精练机会",
+            fallback_result_text=(
+                "你收好蒲席，决定不在今日勉强自己，这次精练的机会随日影过去。修为不变。"
+            ),
+        ),
+    ),
+    worldline_id="base.main",
+    stage="opening",
+    location_ids=(VILLAGE_ID,),
+    required_state=StateRequirement(min_year=4, min_cultivation=2),
+    tags=("training",),
+)
+
+REALM_STONE_ECHO = SeedEvent(
+    id="base.realm_stone_echo",
+    category="exploration",
+    fallback_scene_text=(
+        "古涧水位落下，石壁下露出一道浅浅的平台。水滴在凹槽里反复回响，"
+        "像一段忽快忽慢的吐纳。平台尽头湿滑，退路仍是来时的石径。"
+    ),
+    ai_prompt=("描写在古涧听滴水练习呼吸或返回村口的选择，不写未登记宝物。"),
+    narrative_brief=NarrativeBrief(
+        premise=("古涧出现可立足的浅台，玩家可静听水声练习，或冒进，或返回村口。"),
+        tone="幽静而有风险。",
+        required_beats=("浅台与滴水回响", "湿滑边缘", "明确退路"),
+        allowed_improvisation=("水声和石壁反光",),
+        forbidden_content=("不得新增地点ID", "不得虚构物品奖励或突破"),
+    ),
+    choices=(
+        SeedChoice(
+            id="listen_on_the_ledge",
+            fallback_label="停在稳固处，随水声调息",
+            result_hint="借回响练稳节奏，修为 +2",
+            fallback_result_text=(
+                "你没有走向深处，只在平稳石面上随水声调息，收功时"
+                "呼吸已不再追逐回响。修为 +2。"
+            ),
+            effects=_cultivation_delta(2),
+        ),
+        SeedChoice(
+            id="reach_into_the_crack",
+            fallback_label="踩向湿滑尽头，追查声源",
+            result_hint="滑倒耗损气息，修为损耗按实际结算",
+            fallback_result_text=(
+                "你脚下一滑，抓住石棱才退回浅台，追声的气力耗在了惊慌里。"
+            ),
+            effects=_cultivation_delta(-1),
+        ),
+        SeedChoice(
+            id="return_from_the_ledge",
+            fallback_label="放弃探查，沿原路回村",
+            result_hint="放弃练习机会，返回青石村口",
+            fallback_result_text=(
+                "你记住浅台的位置，沿来路返回青石村口，没有继续探查。修为不变。"
+            ),
+            effects=_move(VILLAGE_ID),
+        ),
+    ),
+    worldline_id="base.main",
+    stage="opening",
+    location_ids=(SECRET_REALM_ID,),
+    required_state=StateRequirement(min_year=5),
+    tags=("realm", "exploration"),
+)
+
+TIDE_SILT = SeedEvent(
+    id="base.tide_silt",
+    category="aftermath",
+    fallback_scene_text=(
+        "灵潮退后，村北沟渠积下细白的泥沙，堵住了半边水口。"
+        "泥里只剩微弱余息。你可以循着水流慢慢清理，也可以趁余息未散强行吸纳。"
+    ),
+    ai_prompt=(
+        "描写灵潮退后的沟渠清理，少量修为来自辨认余息，不写灵潮再起或新奖励类型。"
+    ),
+    narrative_brief=NarrativeBrief(
+        premise=("第三年灵潮已退，村口沟渠有残留泥沙，玩家选择如何面对余息。"),
+        tone="潮后平静，仍需谨慎。",
+        required_beats=("堵塞沟渠", "微弱余息", "慢清或强吸或避开"),
+        allowed_improvisation=("流水恢复的声音",),
+        forbidden_content=("不得改变世界线", "不得新增固定灵潮节点", "不得改效果"),
+    ),
+    choices=(
+        SeedChoice(
+            id="clear_the_waterway",
+            fallback_label="循水清淤，辨认残留余息",
+            result_hint="在清淤中学会分辨余息，修为 +1",
+            fallback_result_text=(
+                "水流重新穿过沟渠，你在清理中辨出了余息散去的节奏"
+                "，收获了一点行气经验。修为 +1。"
+            ),
+            effects=_cultivation_delta(1),
+        ),
+        SeedChoice(
+            id="grasp_the_residue",
+            fallback_label="强吸泥沙里的残息",
+            result_hint="残息混浊，立即散去残息并停手调息；效果由核心结算",
+            fallback_result_text=(
+                "残息混着湿冷直冲胸口，你连忙散去残息，停手调息，等胸口的湿冷渐渐退去。"
+            ),
+            effects=_cultivation_delta(-1),
+        ),
+        SeedChoice(
+            id="avoid_the_silt",
+            fallback_label="绕开沟渠，不碰残息",
+            result_hint="避开风险，也放弃辨息机会",
+            fallback_result_text=(
+                "你绕开白泥走回村里，沟渠仍待人清理，这次没有修行收获。修为不变。"
+            ),
+        ),
+    ),
+    worldline_id="base.main",
+    stage="opening",
+    location_ids=(VILLAGE_ID,),
+    required_state=StateRequirement(min_year=4, max_year=9),
+    tags=("tide_aftermath",),
+)
+
 BASE_SEEDS: tuple[SeedEvent, ...] = (
     MORNING_TRAINING,
     VILLAGE_WELL_GOSSIP,
@@ -686,4 +894,8 @@ BASE_SEEDS: tuple[SeedEvent, ...] = (
     TIDE_SURGE,
     TIDE_RETURN,
     TIDE_EBB,
+    VILLAGE_ROPE,
+    BREATHING_REFINEMENT,
+    REALM_STONE_ECHO,
+    TIDE_SILT,
 )

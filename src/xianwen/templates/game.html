@@ -4,7 +4,7 @@
 {% block body_class %}page-game{% endblock %}
 
 {% block topnav %}
-<a class="nav-link is-active" href="/">游历</a>
+<a class="nav-link" href="/">首页</a>
 <button class="nav-link" type="button" id="chronicle-open">事件簿</button>
 {% for entry in plugin_entries %}
 <form class="nav-form" method="post" action="/game/panel">
@@ -18,6 +18,11 @@
 {% endblock %}
 
 {% block body %}
+<details class="muted"><summary>运行详情</summary>
+<p>{{ model_status }}<br />
+本局已登记生成内容：地点 {{ state.world.dynamic.generated_content.locations | length }} ·
+人物 {{ state.world.dynamic.generated_content.characters | length }} ·
+事件 {{ state.world.dynamic.generated_content.events | length }}</p></details>
 <div class="layout">
   <aside class="panel player-panel">
     <div class="avatar" aria-hidden="true">散</div>
@@ -41,8 +46,6 @@
       {% endif %}
     </section>
     <blockquote>十年修行，一念之间。山雨欲来，灵潮将至。</blockquote>
-    <button class="btn secondary" type="button" disabled>查看人物志</button>
-    <p class="muted">人物志将在插件接入后开放。</p>
   </aside>
 
   <main class="panel round-panel">
@@ -64,9 +67,6 @@
     <article class="scene-card">
       <p class="tag">本年际遇</p>
       <p class="scene-text">{{ pending.scene_text }}</p>
-      {% if pending.seed_id in state.world.dynamic.generated_content.events | map(attribute="id") | list %}
-      <p class="muted">生成事件 · {{ pending.seed_id }}</p>
-      {% endif %}
     </article>
     <form method="post" action="/game/choice">
       <p class="prompt">此刻，你作何选择</p>
@@ -89,17 +89,35 @@
   <aside class="panel region-panel">
     <p class="panel-title">云州见闻</p>
     <p class="region">{{ location_name }}</p>
-    <p class="muted">山雨欲来，灵潮将至。</p>
-    <ul class="news">
-      <li><span class="when">灵潮初起</span>北矿久无人顾，矿脉深处时闻异响。</li>
-      <li><span class="when">村口</span>货郎说，山中近来多了些生面孔。</li>
-    </ul>
-    <p class="muted">见闻暂为静态占位，待世界事件接入。</p>
+    <section class="side-section">
+      <h3>足迹</h3>
+      {% if seen_locations %}
+      <ul class="tags">
+        {% for name in seen_locations %}
+        <li>{{ name }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">尚未离开起点。</p>
+      {% endif %}
+    </section>
+    <section class="side-section">
+      <h3>已见人物</h3>
+      {% if seen_characters %}
+      <ul class="tags">
+        {% for name in seen_characters %}
+        <li>{{ name }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">尚未遇见他人。</p>
+      {% endif %}
+    </section>
   </aside>
 </div>
 {% endblock %}
 
 {% block extra %}
 {% include "_chronicle.html" %}
-<textarea id="save-data" hidden>{{ save_json }}</textarea>
+<textarea id="save-data" hidden{% if fresh_game %} data-force-write="1"{% endif %}>{{ save_json }}</textarea>
 {% endblock %}

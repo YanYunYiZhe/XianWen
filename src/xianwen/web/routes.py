@@ -36,13 +36,19 @@ from xianwen.plugins import (
     read_person_panel,
 )
 from xianwen.plugins.people import PluginUI
-from xianwen.web.model import prepare_web_turn, start_web_game
+from xianwen.web.model import (
+    describe_model_session,
+    prepare_web_turn,
+    start_web_game,
+)
 from xianwen.web.panel import PanelViewError, build_panel_view
 from xianwen.web.plugins import (
+    collect_turn_seeds,
     compatible_ids,
     current_meta,
     effective_plugins,
     load_registry,
+    locked_plugin_error,
     plugin_config_error,
     plugin_options,
     visible_entries,
@@ -103,8 +109,11 @@ async def start_game(request: Request) -> HTMLResponse:
     """创建新游戏并准备第一回合；开局勾选即本局锁定名单。"""
     form = await request.form()
     registry = load_registry(enabled=_selected_plugins(form))
-    state = await run_in_threadpool(prepare_web_turn, start_web_game())
-    return _render_turn(request, state, _plugin_meta(registry))
+    plugins = _plugin_meta(registry)
+    state = start_web_game()
+    seeds = collect_turn_seeds(state, plugins)
+    state = await run_in_threadpool(prepare_web_turn, state, seeds)
+    return _render_turn(request, state, plugins, fresh=True)
 
 
 @router.post("/game/choice", response_class=HTMLResponse)
@@ -133,8 +142,20 @@ def play_choice(
             status_code=400,
         )
 
+    seeds = collect_turn_seeds(state, loaded.plugins)
+    locked_error = locked_plugin_error(state, loaded.plugins, seeds)
+    if locked_error:
+        return _render_turn(
+            request, state, loaded.plugins, error=locked_error, status_code=409
+        )
     try:
-        result = submit_choice(state, event_id, choice_id, version)
+        result = submit_choice(
+            state,
+            event_id,
+            choice_id,
+            version,
+            seeds=seeds,
+        )
     except (InvalidSeedTurnError, GameEndedError):
         return _render_turn(
             request,
@@ -143,7 +164,12 @@ def play_choice(
             error="该选项无效，请重新选择。",
             status_code=400,
         )
-    return _render_result(request, result, loaded.plugins)
+    return _render_result(
+        request,
+        result,
+        loaded.plugins,
+        cultivation_change=result.state.player.cultivation - state.player.cultivation,
+    )
 
 
 @router.post("/game/next", response_class=HTMLResponse)
@@ -164,7 +190,13 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
         return _render_ending(request, state)
 
     try:
-        state = prepare_web_turn(state)
+        seeds = collect_turn_seeds(state, loaded.plugins)
+        locked_error = locked_plugin_error(state, loaded.plugins, seeds)
+        if locked_error:
+            return _render_turn(
+                request, state, loaded.plugins, error=locked_error, status_code=409
+            )
+        state = prepare_web_turn(state, seeds)
     except GameEndedError:
         return _render_ending(request, state)
     return _render_turn(request, state, loaded.plugins)
@@ -218,6 +250,8 @@ def show_panel(
                 state, effective_plugins(registry, loaded.plugins, state)
             ),
             "location_name": _location_name(state),
+            "seen_locations": _seen_locations(state),
+            "seen_characters": _seen_characters(state, registry),
             "plugin_entries": visible_entries(registry, loaded.plugins, state),
             "panel_error": None,
         },
@@ -277,6 +311,12 @@ async def person_action(request: Request) -> JSONResponse:
             "state_version": updated.world.core.state_version,
             "prepared_version": None if pending is None else pending.prepared_version,
             "view": dataclasses.asdict(view),
+            "summary": {
+                "year": updated.world.core.year,
+                "cultivation": updated.player.cultivation,
+                "realm": updated.player.realm,
+                "location_name": _location_name(updated),
+            },
             "save": dump_save(
                 updated, effective_plugins(registry, loaded.plugins, updated)
             ),
@@ -372,6 +412,8 @@ def _render_panel_error(
             "view": None,
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "location_name": _location_name(state),
+            "seen_locations": _seen_locations(state),
+            "seen_characters": _seen_characters(state, registry),
             "plugin_entries": visible_entries(registry, plugins, state),
             "panel_error": str(exc),
             "panel_reason": reason,
@@ -387,8 +429,12 @@ def _render_turn(
     *,
     error: str | None = None,
     status_code: int = 200,
+    fresh: bool = False,
 ) -> HTMLResponse:
-    """渲染当前锁定回合；save_json 是唯一随页面流转的状态载体。"""
+    """渲染当前锁定回合；save_json 是唯一随页面流转的状态载体。
+
+    fresh 表示刚刚开新局：浏览器里的旧存档必须被这次更低的版本号覆盖。
+    """
     pending = state.pending
     if pending is None:
         return _render_broken_save(request)
@@ -399,17 +445,25 @@ def _render_turn(
         {
             "state": state,
             "pending": pending,
+            "model_status": describe_model_session(state),
             "location_name": _location_name(state),
+            "seen_locations": _seen_locations(state),
+            "seen_characters": _seen_characters(state, registry),
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "plugin_entries": visible_entries(registry, plugins, state),
             "error": error,
+            "fresh_game": fresh,
         },
         status_code=status_code,
     )
 
 
 def _render_result(
-    request: Request, result: SeedTurnResult, plugins: Mapping[str, PluginMeta]
+    request: Request,
+    result: SeedTurnResult,
+    plugins: Mapping[str, PluginMeta],
+    *,
+    cultivation_change: int,
 ) -> HTMLResponse:
     """渲染本回合结算；结束后直接进入结局页。"""
     state = result.state
@@ -422,8 +476,11 @@ def _render_result(
         {
             "state": state,
             "location_name": _location_name(state),
+            "seen_locations": _seen_locations(state),
+            "seen_characters": _seen_characters(state, registry),
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "plugin_entries": visible_entries(registry, plugins, state),
+            "cultivation_change": cultivation_change,
             "result_text": result.result_text,
             "event_id": result.event_id,
             "choice_id": result.choice_id,
@@ -444,6 +501,7 @@ def _render_ending(request: Request, state: GameState) -> HTMLResponse:
             "state": state,
             "ending_title": title,
             "ending_text": text,
+            "journey_memories": _journey_memories(state),
         },
     )
 
@@ -472,4 +530,76 @@ def _location_name(state: GameState) -> str:
     location_id = state.player.location_id
     if location_id is None:
         return "未知之地"
-    return _LOCATION_NAMES.get(location_id, location_id)
+    return next(
+        (item.name for item in state.world.dynamic.locations if item.id == location_id),
+        _LOCATION_NAMES.get(location_id, location_id),
+    )
+
+
+def _journey_memories(state: GameState) -> list[str]:
+    """从实际事件簿生成结局回顾，不推断未发生的成就。"""
+    memories = []
+    locations = {entry.location_id for entry in state.chronicle if entry.location_id}
+    if len(locations) > 1:
+        memories.append(f"这十年，你在 {len(locations)} 处地方留下了足迹。")
+    else:
+        memories.append("这十年的际遇，已一笔笔留在你的事件簿中。")
+    rewards = sum(
+        effect.amount or 0
+        for entry in state.chronicle
+        if entry.event_id.startswith("plugin-action.")
+        for effect in entry.applied_effects
+        if effect.effect_type == "cultivation_delta"
+    )
+    if rewards:
+        memories.append(f"旅途中的奖励，为你积累了 {rewards} 点修为。")
+    tides = sum(entry.event_id.startswith("base.tide.") for entry in state.chronicle)
+    if tides:
+        memories.append(f"你曾亲历 {tides} 次灵潮际遇，山中的变迁也成为你的记忆。")
+    memories.append(f"十年终了，修为定格在 {state.player.cultivation}。")
+    return memories
+
+
+def _seen_locations(state: GameState) -> tuple[str, ...]:
+    """已到地点：事件簿记录过的地点加当前所在地，按首次到访顺序。"""
+    ids: list[str] = []
+    for entry in state.chronicle:
+        if entry.location_id and entry.location_id not in ids:
+            ids.append(entry.location_id)
+    current = state.player.location_id
+    if current and current not in ids:
+        ids.append(current)
+    names = {item.id: item.name for item in state.world.dynamic.locations}
+    return tuple(
+        names.get(location_id, _LOCATION_NAMES.get(location_id, location_id))
+        for location_id in ids
+    )
+
+
+def _seen_characters(state: GameState, registry: SeedPluginRegistry) -> tuple[str, ...]:
+    """已见人物：事件簿出场人物加核心已登记人物，名称优先取核心与插件声明。"""
+    ids: list[str] = []
+    for entry in state.chronicle:
+        for character_id in entry.involved_character_ids:
+            if character_id not in ids:
+                ids.append(character_id)
+    for character in state.world.dynamic.characters:
+        if character.id not in ids:
+            ids.append(character.id)
+    names = {
+        character.id: character.name for character in state.world.dynamic.characters
+    }
+    for plugin in registry.plugins:
+        if plugin.person is None:
+            continue
+        for person in plugin.person.people.characters:
+            names.setdefault(person.id, person.name)
+            prefix = person.id + "."
+            if person.id in ids:
+                continue
+            if any(
+                record.key.startswith(prefix)
+                for record in state.world.dynamic.plugin_states
+            ):
+                ids.append(person.id)
+    return tuple(names.get(character_id, character_id) for character_id in ids)

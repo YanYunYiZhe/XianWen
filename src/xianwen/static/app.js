@@ -33,10 +33,39 @@ function clearSave() {
   }
 }
 
+function saveVersion(raw) {
+  try {
+    const doc = JSON.parse(raw);
+    const version =
+      doc &&
+      doc.game &&
+      doc.game.fields &&
+      doc.game.fields.world &&
+      doc.game.fields.world.fields &&
+      doc.game.fields.world.fields.core &&
+      doc.game.fields.world.fields.core.fields &&
+      doc.game.fields.world.fields.core.fields.state_version;
+    return typeof version === "number" ? version : null;
+  } catch (error) {
+    return null;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const holder = document.getElementById("save-data");
   if (holder) {
-    writeSave(holder.value);
+    // 旧页面（如刷新前的面板）可能带着更早的存档，不能覆盖浏览器里的新进度；
+    // 开新局是例外：必须用新存档替换旧档。
+    const stored = readSave();
+    const incoming = saveVersion(holder.value);
+    const current = stored ? saveVersion(stored) : null;
+    if (
+      holder.dataset.forceWrite === "1" ||
+      current === null ||
+      (incoming !== null && incoming >= current)
+    ) {
+      writeSave(holder.value);
+    }
   }
 
   const resumeInput = document.getElementById("resume-save");
@@ -63,6 +92,13 @@ document.addEventListener("DOMContentLoaded", () => {
       form.dataset.submitting = "1";
       form.classList.add("is-submitting");
       form.setAttribute("aria-busy", "true");
+      if (["/game/next", "/game/start", "/game/resume"].includes(new URL(form.action).pathname)) {
+        const button = event.submitter || form.querySelector('button[type="submit"]');
+        if (button) {
+          button.textContent = "正在铺展下一段经历，请稍候……";
+          button.setAttribute("aria-disabled", "true");
+        }
+      }
       const prompt = form.querySelector(".prompt");
       if (prompt) {
         prompt.textContent = "正在推演……";
@@ -135,6 +171,7 @@ async function submitPanelAction(panel, button) {
       return;
     }
     applyPanelView(panel, data.view);
+    applySummary(data.summary);
     showPanelMessage(panel, data.message || "", false);
     persistSave(data.save);
   } catch (error) {
@@ -190,6 +227,24 @@ function applyPanelView(panel, view) {
         ? button.label
         : button.label + "（" + button.reason + "）";
     });
+  });
+}
+
+function applySummary(summary) {
+  if (!summary) {
+    return;
+  }
+  const values = {
+    cultivation: summary.cultivation,
+    realm: summary.realm,
+    location: summary.location_name,
+    year: "第 " + summary.year + " 年",
+  };
+  document.querySelectorAll("[data-stat]").forEach((node) => {
+    const value = values[node.dataset.stat];
+    if (value !== undefined) {
+      node.textContent = value;
+    }
   });
 }
 

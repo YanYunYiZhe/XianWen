@@ -160,7 +160,7 @@ def test_web_model_restores_generated_content_and_keeps_budget(
     monkeypatch.setattr(model, "_sessions", {})
     with httpx.Client(transport=httpx.MockTransport(respond)) as model_client:
         monkeypatch.setattr(model, "_client", model_client)
-        opened = client.post("/game/start")
+        opened = client.post("/game/start", data={"plugin_choice": "1"})
         assert opened.status_code == 200
         assert "【模拟扩写】" in opened.text
         save = _hidden(opened.text, "save")
@@ -385,10 +385,54 @@ def test_resume_ended_save_shows_ending(client: TestClient) -> None:
 
 def test_game_page_has_top_nav(client: TestClient) -> None:
     page = client.post("/game/start").text
-    assert "游历" in page
+    assert "首页" in page
+    assert "游历" not in page
     assert 'id="chronicle-open"' in page
     assert 'id="chronicle-dialog"' in page
     assert "设置" in page
+
+
+def test_start_page_forces_save_write(client: TestClient) -> None:
+    page = client.post("/game/start").text
+
+    assert 'data-force-write="1"' in page
+
+
+def test_resume_page_keeps_save_write_guard(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    resumed = client.post("/game/resume", data={"save": _hidden(page, "save")}).text
+
+    assert 'data-force-write="1"' not in resumed
+
+
+def test_game_page_shows_seen_sections(client: TestClient) -> None:
+    page = client.post("/game/start").text
+
+    assert "足迹" in page
+    assert "青石村口" in page
+    assert "已见人物" in page
+    assert "尚未遇见他人" in page
+
+    result = _choose(client, page).text
+    assert "足迹" in result
+    assert "已见人物" in result
+
+
+def test_seen_characters_prefers_registered_name() -> None:
+    from dataclasses import replace
+
+    from xianwen.core import CharacterRecord, start_new_game
+    from xianwen.plugins import SeedPluginRegistry
+    from xianwen.web.routes import _seen_characters
+
+    state = start_new_game()
+    dynamic = replace(
+        state.world.dynamic,
+        characters=(CharacterRecord(id="base.ferryman", name="渡口老张"),),
+    )
+    state = replace(state, world=replace(state.world, dynamic=dynamic))
+
+    assert _seen_characters(state, SeedPluginRegistry()) == ("渡口老张",)
 
 
 def test_chronicle_lists_choice_and_year_filter(client: TestClient) -> None:
@@ -431,3 +475,98 @@ def test_resume_does_not_refill_empty_plugin_list(
     assert resumed.status_code == 200
     payload = json.loads(_hidden(resumed.text, "save"))
     assert payload["plugin_state"] == {}
+
+
+def test_result_displays_actual_cultivation_change(client: TestClient) -> None:
+    seed = next(seed for seed in BASE_SEEDS if seed.id == "base.morning_training")
+    state = prepare_turn(
+        start_new_game(), make_turn_rng(start_new_game()), seeds=(seed,)
+    )
+    assert state.pending is not None
+    pending = state.pending
+    expected = (
+        submit_choice(
+            state,
+            pending.seed_id,
+            pending.choices[0].choice_id,
+            pending.prepared_version,
+        ).state.player.cultivation
+        - state.player.cultivation
+    )
+    assert expected > 0
+    response = client.post(
+        "/game/choice",
+        data={
+            "save": dump_save(state),
+            "event_id": pending.seed_id,
+            "choice_id": pending.choices[0].choice_id,
+            "expected_version": pending.prepared_version,
+        },
+    )
+    assert response.status_code == 200
+    shown = f"+{expected}" if expected > 0 else str(expected)
+    assert f"本年修为：{shown}" in response.text
+
+
+def test_ending_memories_do_not_invent_rewards() -> None:
+    from xianwen.web.routes import _journey_memories
+
+    assert not any(
+        "奖励" in text or "亲历" in text for text in _journey_memories(start_new_game())
+    )
+
+
+@pytest.mark.parametrize("mode", ["success", "unauthorized", "timeout", "invalid"])
+def test_model_status_is_visible_without_leaking_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    secret = "test-secret-not-for-display"
+    monkeypatch.setenv("XIANWEN_MODEL_API_KEY", secret)
+    monkeypatch.setattr(model, "_sessions", {})
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if mode == "timeout":
+            raise httpx.ReadTimeout(secret)
+        if mode == "unauthorized":
+            return httpx.Response(401, text=secret)
+        candidate = json.loads(json.loads(request.content)["messages"][1]["content"])[
+            "candidates"
+        ][0]
+        payload = (
+            {
+                "seed_id": candidate["seed_id"],
+                "scene_text": "清风拂过山门。",
+                "choices": candidate["choices"],
+            }
+            if mode == "success"
+            else {}
+        )
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"total_tokens": 128},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(payload)},
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
+        monkeypatch.setattr(model, "_client", transport)
+        response = client.post("/game/start", data={"plugin_choice": "1"})
+    assert response.status_code == 200
+    assert secret not in response.text
+    if mode == "success":
+        assert "叙事来源：DeepSeek" in response.text
+        assert "本回合未返回内容提案" in response.text
+    else:
+        assert "叙事来源：后备文本" in response.text
+        assert {
+            "unauthorized": "HTTP 401",
+            "timeout": "模型请求超时",
+            "invalid": "模型输出格式或内容校验未通过",
+        }[mode] in response.text
+    assert "本局已登记生成内容" in response.text

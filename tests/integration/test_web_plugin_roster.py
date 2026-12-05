@@ -45,6 +45,79 @@ def _start(client: TestClient, *plugin_ids: str, choose: bool = True) -> str:
     return response.text
 
 
+def test_game_page_has_single_person_panel_entry(client: TestClient) -> None:
+    page = _start(client, "alan-example")
+
+    assert "查看人物志" not in page
+    assert page.count('action="/game/panel"') == 1
+
+
+def test_seen_characters_include_plugin_after_talk(client: TestClient) -> None:
+    page = _start(client, "alan-example")
+
+    action = client.post(
+        "/game/plugins/actions",
+        json={
+            "save": _hidden(page),
+            "request": {
+                "plugin_id": "alan-example",
+                "panel_id": "people",
+                "action_id": "talk",
+                "target_id": "alan-example.alan",
+                "expected_version": 1,
+            },
+        },
+    )
+    assert action.status_code == 200
+
+    resumed = client.post("/game/resume", data={"save": action.json()["save"]})
+
+    assert resumed.status_code == 200
+    assert "已见人物" in resumed.text
+    assert "阿岚" in resumed.text
+
+
+def test_seen_characters_use_chronicle_and_deep_progress_keys(
+    client: TestClient,
+) -> None:
+    from dataclasses import replace
+
+    from xianwen.core import PluginStateRecord, start_new_game
+    from xianwen.core.state.chronicle import ChronicleEntry
+    from xianwen.web.plugins import load_registry
+    from xianwen.web.routes import _seen_characters
+
+    registry = load_registry()
+    entry = ChronicleEntry(
+        id="chronicle.1",
+        turn=1,
+        year=1,
+        event_id="base.morning_training",
+        choice_id="practice",
+        location_id="base.village",
+        involved_character_ids=("alan-example.alan",),
+        summary="",
+        applied_effects=(),
+        summary_source="fallback",
+    )
+    state = start_new_game()
+    dynamic = replace(
+        state.world.dynamic,
+        plugin_states=(
+            PluginStateRecord(
+                plugin_id="alan-example",
+                key="alan-example.alan.quest.status",
+                value="accepted",
+            ),
+        ),
+    )
+    state = replace(
+        state, chronicle=(entry,), world=replace(state.world, dynamic=dynamic)
+    )
+
+    assert _seen_characters(state, registry) == ("阿岚",)
+
+
 def test_start_page_lists_installed_plugins(client: TestClient) -> None:
     page = client.get("/").text
 
@@ -438,4 +511,35 @@ def test_second_person_plugin_needs_no_page_change(
         },
     )
     assert action.status_code == 200
-    assert action.json()["view"]["items"][0]["values"][0]["value"] == 2
+    mu_result = action.json()
+    assert mu_result["view"]["items"][0]["values"][0]["value"] == 2
+    mu_save = json.loads(mu_result["save"])["plugin_state"]
+    assert mu_save["mu-example"]["character_state"] == {
+        "mu-example.mu": {"affinity": 2}
+    }
+    assert mu_save["alan-example"]["character_state"] == {}
+
+    alan_action = client.post(
+        "/game/plugins/actions",
+        json={
+            "save": mu_result["save"],
+            "request": {
+                "plugin_id": "alan-example",
+                "panel_id": "people",
+                "action_id": "talk",
+                "target_id": "alan-example.alan",
+                "expected_version": mu_result["state_version"],
+            },
+        },
+    )
+    assert alan_action.status_code == 200
+    alan_save = alan_action.json()["save"]
+    expected_plugins = json.loads(alan_save)["plugin_state"]
+    assert expected_plugins["mu-example"] == mu_save["mu-example"]
+    assert expected_plugins["alan-example"]["character_state"] == {
+        "alan-example.alan": {"affinity": 3, "talked_year": 1}
+    }
+
+    resumed = client.post("/game/resume", data={"save": alan_save})
+    assert resumed.status_code == 200
+    assert _document(resumed.text)["plugin_state"] == expected_plugins
