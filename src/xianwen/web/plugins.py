@@ -52,7 +52,7 @@ def load_registry(
         return load_seed_plugins(
             target, enabled=None if enabled is None else frozenset(enabled)
         )
-    except PluginLoadError:
+    except (PluginLoadError, PluginConfigError):
         return SeedPluginRegistry()
 
 
@@ -64,7 +64,7 @@ def installed_plugins(root: Path | None = None) -> tuple[LoadedSeedPlugin, ...]:
     candidates = frozenset(path.name for path in target.iterdir() if path.is_dir())
     try:
         return load_seed_plugins(target, enabled=candidates).plugins
-    except PluginLoadError:
+    except (PluginLoadError, PluginConfigError):
         return ()
 
 
