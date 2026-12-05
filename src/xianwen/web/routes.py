@@ -14,6 +14,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import FormData
 
 from xianwen.core import (
     BASE_LOCATIONS,
@@ -22,9 +24,6 @@ from xianwen.core import (
     GameEndedError,
     InvalidSeedTurnError,
     SeedTurnResult,
-    make_turn_rng,
-    prepare_turn,
-    start_new_game,
     submit_choice,
 )
 from xianwen.core.state.game_state import GameState
@@ -37,8 +36,17 @@ from xianwen.plugins import (
     read_person_panel,
 )
 from xianwen.plugins.people import PluginUI
+from xianwen.web.model import prepare_web_turn, start_web_game
 from xianwen.web.panel import PanelViewError, build_panel_view
-from xianwen.web.plugins import load_registry, navigation_entries
+from xianwen.web.plugins import (
+    compatible_ids,
+    current_meta,
+    effective_plugins,
+    load_registry,
+    plugin_config_error,
+    plugin_options,
+    visible_entries,
+)
 from xianwen.web.save import (
     PluginMeta,
     SaveFormatError,
@@ -82,17 +90,21 @@ _ACTION_STATUS = {
 
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request) -> HTMLResponse:
-    """渲染开始页。"""
-    return templates.TemplateResponse(request, "index.html")
+    """渲染开始页；勾选项只作用于新游戏。"""
+    return templates.TemplateResponse(
+        request,
+        "index.html",
+        {"plugin_options": plugin_options(), "plugin_error": plugin_config_error()},
+    )
 
 
 @router.post("/game/start", response_class=HTMLResponse)
-def start_game(request: Request) -> HTMLResponse:
-    """创建新游戏并准备第一回合。"""
-    state = start_new_game()
-    state = prepare_turn(state, make_turn_rng(state))
-    # 开局以当前安装的插件作为本局锁定名单。
-    return _render_turn(request, state, _plugin_meta(load_registry()))
+async def start_game(request: Request) -> HTMLResponse:
+    """创建新游戏并准备第一回合；开局勾选即本局锁定名单。"""
+    form = await request.form()
+    registry = load_registry(enabled=_selected_plugins(form))
+    state = await run_in_threadpool(prepare_web_turn, start_web_game())
+    return _render_turn(request, state, _plugin_meta(registry))
 
 
 @router.post("/game/choice", response_class=HTMLResponse)
@@ -152,7 +164,7 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
         return _render_ending(request, state)
 
     try:
-        state = prepare_turn(state, make_turn_rng(state))
+        state = prepare_web_turn(state)
     except GameEndedError:
         return _render_ending(request, state)
     return _render_turn(request, state, loaded.plugins)
@@ -176,8 +188,9 @@ def show_panel(
         return _render_broken_save(request)
     state = loaded.state
 
-    registry = load_registry()
+    registry = load_registry(enabled=loaded.plugins)
     try:
+        _ensure_compatible(registry, plugin_id, loaded.plugins, state)
         snapshot = read_person_panel(registry, state, plugin_id, panel_id)
         declaration = _find_ui(registry, plugin_id)
         view = build_panel_view(declaration.model_dump(), snapshot)
@@ -201,9 +214,11 @@ def show_panel(
         {
             "state": state,
             "view": view,
-            "save_json": dump_save(state, loaded.plugins),
+            "save_json": dump_save(
+                state, effective_plugins(registry, loaded.plugins, state)
+            ),
             "location_name": _location_name(state),
-            "plugin_entries": navigation_entries(registry),
+            "plugin_entries": visible_entries(registry, loaded.plugins, state),
             "panel_error": None,
         },
     )
@@ -238,8 +253,9 @@ async def person_action(request: Request) -> JSONResponse:
         return _action_error("invalid_save", "存档格式无效，请重新打开页面。", 400)
     state = loaded.state
 
-    registry = load_registry()
+    registry = load_registry(enabled=loaded.plugins)
     try:
+        _ensure_compatible(registry, action_request.plugin_id, loaded.plugins, state)
         result = execute_person_action(registry, state, action_request)
     except (PluginActionError, PluginPanelError) as exc:
         return _action_failure(exc)
@@ -261,7 +277,9 @@ async def person_action(request: Request) -> JSONResponse:
             "state_version": updated.world.core.state_version,
             "prepared_version": None if pending is None else pending.prepared_version,
             "view": dataclasses.asdict(view),
-            "save": dump_save(updated, loaded.plugins),
+            "save": dump_save(
+                updated, effective_plugins(registry, loaded.plugins, updated)
+            ),
         }
     )
 
@@ -288,10 +306,52 @@ def _action_error(
 
 def _find_ui(registry: SeedPluginRegistry, plugin_id: str) -> PluginUI:
     """返回已加载插件的人物界面声明；未登记时按不可用处理。"""
-    for ui in navigation_entries(registry):
-        if ui.plugin_id == plugin_id:
-            return ui
+    for plugin in registry.plugins:
+        if plugin.id == plugin_id and plugin.person is not None:
+            return plugin.person.ui
     raise PluginPanelError("plugin_unavailable", "本局的人物插件不可用。")
+
+
+def _ensure_compatible(
+    registry: SeedPluginRegistry,
+    plugin_id: str,
+    plugins: Mapping[str, PluginMeta],
+    state: GameState,
+) -> None:
+    """存档条目与当前安装的接口、版本或人物进度不一致时拒绝面板和行动。
+
+    目录缺失和加载失败先按平台层语义定级，避免被统一标成 incompatible；
+    名单外插件不拦截，交给平台层给出 not_enabled。
+    """
+    if plugin_id in registry.missing:
+        raise PluginPanelError(
+            "plugin_unavailable",
+            "插件目录缺失，已跳过。",
+            reason="missing",
+        )
+    if any(error.plugin_id == plugin_id for error in registry.errors):
+        raise PluginPanelError(
+            "plugin_unavailable",
+            "插件版本不兼容，已跳过。",
+            reason="incompatible",
+        )
+    if plugin_id in plugins and plugin_id not in compatible_ids(
+        registry, plugins, state
+    ):
+        raise PluginPanelError(
+            "plugin_unavailable",
+            "插件版本不兼容，已跳过。",
+            reason="incompatible",
+        )
+
+
+def _selected_plugins(form: FormData) -> frozenset[str] | None:
+    """开工勾选名单；没有勾选控件时回退到静态默认名单。"""
+    if "plugin_choice" not in form:
+        return None
+    return frozenset(
+        value for value in form.getlist("plugins") if isinstance(value, str) and value
+    )
 
 
 def _render_panel_error(
@@ -310,9 +370,9 @@ def _render_panel_error(
         {
             "state": state,
             "view": None,
-            "save_json": dump_save(state, plugins),
+            "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "location_name": _location_name(state),
-            "plugin_entries": navigation_entries(registry),
+            "plugin_entries": visible_entries(registry, plugins, state),
             "panel_error": str(exc),
             "panel_reason": reason,
         },
@@ -332,7 +392,7 @@ def _render_turn(
     pending = state.pending
     if pending is None:
         return _render_broken_save(request)
-    registry = load_registry()
+    registry = load_registry(enabled=plugins)
     return templates.TemplateResponse(
         request,
         "game.html",
@@ -340,8 +400,8 @@ def _render_turn(
             "state": state,
             "pending": pending,
             "location_name": _location_name(state),
-            "save_json": dump_save(state, plugins),
-            "plugin_entries": navigation_entries(registry),
+            "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
+            "plugin_entries": visible_entries(registry, plugins, state),
             "error": error,
         },
         status_code=status_code,
@@ -355,15 +415,15 @@ def _render_result(
     state = result.state
     if state.ended:
         return _render_ending(request, state)
-    registry = load_registry()
+    registry = load_registry(enabled=plugins)
     return templates.TemplateResponse(
         request,
         "result.html",
         {
             "state": state,
             "location_name": _location_name(state),
-            "save_json": dump_save(state, plugins),
-            "plugin_entries": navigation_entries(registry),
+            "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
+            "plugin_entries": visible_entries(registry, plugins, state),
             "result_text": result.result_text,
             "event_id": result.event_id,
             "choice_id": result.choice_id,
@@ -393,17 +453,18 @@ def _render_broken_save(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "index.html",
-        {"error": "存档格式无效，请重新开始游戏。"},
+        {
+            "error": "存档格式无效，请重新开始游戏。",
+            "plugin_options": plugin_options(),
+            "plugin_error": plugin_config_error(),
+        },
         status_code=400,
     )
 
 
 def _plugin_meta(registry: SeedPluginRegistry) -> dict[str, PluginMeta]:
     """把当前启用的插件装配成写档所需的安装信息。"""
-    return {
-        plugin.id: PluginMeta(plugin.version, plugin.api_version)
-        for plugin in registry.plugins
-    }
+    return {plugin.id: current_meta(plugin) for plugin in registry.plugins}
 
 
 def _location_name(state: GameState) -> str:

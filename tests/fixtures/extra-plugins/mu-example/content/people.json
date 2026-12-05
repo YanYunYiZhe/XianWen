@@ -1,0 +1,23 @@
+{
+  "state_schema": 1,
+  "characters": [
+    {
+      "id": "mu-example.mu",
+      "name": "阿木",
+      "subtitle": "村中的木匠",
+      "location_id": "base.village"
+    }
+  ],
+  "state_defaults": {"affinity": 1},
+  "actions": [
+    {
+      "id": "greet",
+      "target_ids": ["mu-example.mu"],
+      "conditions": [
+        {"kind": "at_target_location", "reason": "到青石村口才能问候阿木。"}
+      ],
+      "updates": [{"kind": "increment_int", "key": "affinity", "amount": 1}],
+      "result_text": "阿木放下刨子，和你聊了几句。好感 +1。"
+    }
+  ]
+}

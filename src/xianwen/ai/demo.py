@@ -22,6 +22,10 @@ def main() -> None:
         rng = Random(0)
         while not state.ended:
             prepared = prepare_turn(state, rng, generator=generator)
+            previous_events = state.world.dynamic.generated_content.events
+            prepared_events = prepared.world.dynamic.generated_content.events
+            for event in prepared_events[len(previous_events) :]:
+                print(f"已登记生成事件：{event.id}")
             settled = _play_turn(prepared, generator)
             if settled is None:
                 return
@@ -36,6 +40,11 @@ def _play_turn(
     if pending is None:
         raise RuntimeError("未能准备回合")
 
+    if any(
+        event.id == pending.seed_id
+        for event in state.world.dynamic.generated_content.events
+    ):
+        print(f"当前回合为生成事件：{pending.seed_id}")
     print(
         "叙事来源：DeepSeek" if generator and generator.used_model else "叙事来源：后备"
     )

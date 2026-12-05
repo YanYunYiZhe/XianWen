@@ -1,0 +1,5 @@
+[plugin]
+id = "mu-example"
+name = "旧友"
+version = "0.1.0"
+api_version = "2"
