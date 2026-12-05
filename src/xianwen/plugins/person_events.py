@@ -22,10 +22,11 @@ def collect_plugin_seeds(
 def _available_seeds(
     plugin: LoadedSeedPlugin, state: GameState
 ) -> tuple[SeedEvent, ...]:
-    if plugin.person is None or not plugin.person.people.event_gates:
+    if plugin.person is None or plugin.person.people is None:
         return plugin.events
-
     people = plugin.person.people
+    if not people.event_gates:
+        return plugin.events
     people_by_id = {person.id: person for person in people.characters}
     gates = {gate.event_id: gate for gate in people.event_gates}
     played = {entry.event_id for entry in state.chronicle}

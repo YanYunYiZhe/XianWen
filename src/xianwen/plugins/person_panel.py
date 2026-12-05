@@ -57,8 +57,17 @@ def read_person_panel(
 ) -> dict[str, object]:
     """从当前快照投影面板。查询不修改游戏或插件状态。"""
     person_plugin = require_person_panel(registry, plugin_id, panel_id)
+    if person_plugin.people is None:
+        raise PluginPanelError(
+            "invalid_panel",
+            "该面板由宿主提供数据，不能按人物面板投影。",
+            reason="incompatible",
+        )
     panel = person_plugin.ui.panel
     people = person_plugin.people
+    secondary_key = panel.secondary_key
+    if secondary_key is None:
+        raise PluginPanelError("invalid_panel", "人物面板缺少副标题字段。")
     actions = {action.id: action for action in people.actions}
     stored = stored_person_state(state, plugin_id)
     location_names = {
@@ -75,7 +84,7 @@ def read_person_panel(
         item: dict[str, object] = {
             "id": person.id,
             panel.primary_key: text[panel.primary_key],
-            panel.secondary_key: text[panel.secondary_key],
+            secondary_key: text[secondary_key],
         }
         for field in panel.fields:
             if isinstance(field, MeterField) or field.key in PUBLIC_STATE_TEXT_FIELDS:

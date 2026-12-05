@@ -10,11 +10,12 @@ B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D �
 - 根目录 `plugin.toml` 沿用 v2 的 `[plugin]` 四个字段，版本示例为 `version = "0.1.0"`、`api_version = "2"`。`content/events.toml` 沿用已有的种子事件格式，当前加载器要求至少一个合法事件。 [插件作者说明](plugin-spec.md)
 - `content/people.json` 使用样例的 `people` 对象。`state_schema` 是私有进度的正整数版本，首版为 `1`。顶层 `state_defaults` 声明每个人物的初始字段及类型；`characters[].state_defaults` 可覆盖同名同类型字段，禁止新增键。默认值只用于新建进度，恢复已有进度时按其存档版本校验。
 - `ui.json` 位于插件根目录，使用样例的 `ui` 对象。UI 由此文件声明。`plugin.toml` 保持原有清单字段。`entry.slot` 首版枚举为 `game.navigation`。`entry.order` 为可选非负整数，默认 `100`；同一 slot 按 `order` 升序，再按 `plugin_id`、`entry.id` 的字典序排序。
-- `entry.id` 与 `panel.id` 一致。`list_detail` 按 `items_key` 读取列表，按 `primary_key`、`secondary_key` 和 `fields` 渲染选中人物的详情。字段支持 `text` 和 `meter`，`meter.max` 为正整数。`panel.actions[].id` 绑定本插件行动，`style` 取 `primary` 或 `secondary`。D 将所有声明文本按纯文本渲染。
+- `entry.id` 与 `panel.id` 一致。`list_detail` 按 `items_key` 读取列表，按 `primary_key`、`secondary_key` 和 `fields` 渲染详情。字段支持 `text` 和 `meter`，`meter.max` 为正整数。`panel.actions[].id` 绑定本插件行动，`style` 取 `primary` 或 `secondary`。D 将所有声明文本按纯文本渲染。
+- `panel.provider` 可选，枚举 `person`（默认）和 `core.map`。`person` 面板由 `content/people.json` 投影，`secondary_key` 必填；`core.map` 面板由宿主按 `items_key` 提供条目，`secondary_key` 可省略，不接受 `meter` 字段。
 
 B 负责校验清单和 UI 的 ID、版本一致性，以及字段类型、未知字段、重复 ID、未登记地点和无效引用。同名面板或行动可以出现在不同插件中，宿主通过插件 ID 区分。
 
-宿主按本局显式名单调用 v2 加载器。两份人物声明都缺失时按事件插件处理；只提供一份或校验失败时，整个插件进入 `registry.errors`，包括该插件的事件。人物状态字段支持整数、字符串和布尔值，公开文本字段为 `name`、`subtitle`、`location_name`、`quest_status`，公开数值字段为 `affinity`。场景通过 `location_ids` 提供当局已登记地点集合，省略时使用基础地点。
+宿主按本局显式名单调用 v2 加载器。`ui.json` 与 `content/people.json` 都缺失时按事件插件处理；只有 `ui.json` 且 `panel.provider = "core.map"` 时按地图面板插件处理，此时不要求 `content/people.json`，也不要求 `content/events.toml`（存在则照常加载）。其余情形——只有 `people.json`、`ui.json` 未声明 `core.map` 却缺 `people.json`、或任一文件校验失败——整个插件进入 `registry.errors`，包括该插件的事件。人物状态字段支持整数、字符串和布尔值，公开文本字段为 `name`、`subtitle`、`location_name`、`quest_status`，公开数值字段为 `affinity`。场景通过 `location_ids` 提供当局已登记地点集合，省略时使用基础地点。
 
 C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。宿主从本局已登记的地点读取显示名，前端直接渲染。C2 可声明 `{ "key": "quest_status", "label": "任务状态", "kind": "text" }`。插件须在 `state_defaults` 声明字符串类型的 `quest_status`，面板直接展示当前值，例如 `accepted`。
 

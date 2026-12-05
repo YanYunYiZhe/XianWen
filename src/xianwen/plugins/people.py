@@ -1,7 +1,7 @@
 """人物、行动和通用界面的声明校验。"""
 
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
@@ -177,9 +177,10 @@ class Panel(Declaration):
     id: Key
     title: Text
     kind: Literal["list_detail"]
+    provider: Literal["person", "core.map"] = "person"
     items_key: Key
     primary_key: Key
-    secondary_key: Key
+    secondary_key: Key | None = None
     fields: tuple[PanelField, ...] = Field(max_length=8)
     actions: tuple[Button, ...] = Field(max_length=6)
 
@@ -193,7 +194,7 @@ class PluginUI(Declaration):
 
 
 class PersonPlugin(Declaration):
-    people: People
+    people: People | None
     ui: PluginUI
 
 
@@ -208,25 +209,44 @@ def load_person_plugin(
     """人物扩展由一对可选文件组成，声明错误时整包加载失败。"""
     people_file = directory / "content" / "people.json"
     ui_file = directory / "ui.json"
+    if not people_file.exists() and not ui_file.exists():
+        return None
+    if not ui_file.exists():
+        raise PluginLoadError(plugin_id, "missing ui.json")
+    ui = _read_declaration(PluginUI, ui_file, plugin_id)
+    people = (
+        _read_declaration(People, people_file, plugin_id)
+        if people_file.exists()
+        else None
+    )
+
+    if ui.plugin_id != plugin_id or ui.plugin_version != version:
+        raise PluginLoadError(plugin_id, "ui metadata does not match plugin.toml")
+    if people is None:
+        if ui.panel.provider != "core.map":
+            raise PluginLoadError(plugin_id, "missing content/people.json")
+    else:
+        if ui.panel.provider != "person":
+            raise PluginLoadError(plugin_id, "core.map panel cannot declare people")
+        _validate_people(people, plugin_id, location_ids, event_ids)
+    _validate_panel(ui, people, plugin_id)
+    return PersonPlugin(people=people, ui=ui)
+
+
+def _read_declaration(model: type[Any], path: Path, plugin_id: str) -> Any:
+    """读取单个声明文件，把缺失和格式错误拆成可定位的消息。"""
     try:
-        if not people_file.exists() and not ui_file.exists():
-            return None
-        people = People.model_validate_json(people_file.read_bytes())
-        ui = PluginUI.model_validate_json(ui_file.read_bytes())
+        raw = path.read_bytes()
     except OSError as exc:
-        raise PluginLoadError(plugin_id, "cannot read people.json or ui.json") from exc
+        raise PluginLoadError(plugin_id, f"cannot read {path.name}") from exc
+    try:
+        return model.model_validate_json(raw)
     except ValidationError as exc:
         first = exc.errors(include_input=False)[0]
         field = ".".join(map(str, first["loc"]))
         raise PluginLoadError(
             plugin_id, f"invalid person declaration: {field}: {first['msg']}"
         ) from exc
-
-    if ui.plugin_id != plugin_id or ui.plugin_version != version:
-        raise PluginLoadError(plugin_id, "ui metadata does not match plugin.toml")
-    _validate_people(people, plugin_id, location_ids, event_ids)
-    _validate_panel(ui, people, plugin_id)
-    return PersonPlugin(people=people, ui=ui)
 
 
 def _validate_people(
@@ -352,10 +372,22 @@ def _validate_state_operations(
             raise PluginLoadError(plugin_id, f"mistyped state field: {operation.key}")
 
 
-def _validate_panel(ui: PluginUI, people: People, plugin_id: str) -> None:
+def _validate_panel(ui: PluginUI, people: People | None, plugin_id: str) -> None:
     panel = ui.panel
     if panel.id != ui.entry.id or panel.items_key in _PANEL_KEYS:
         raise PluginLoadError(plugin_id, "invalid panel id or items_key")
+    if people is None:
+        if any(isinstance(field, MeterField) for field in panel.fields):
+            raise PluginLoadError(plugin_id, "core.map panel fields must be text")
+        _check_unique(
+            len({field.key for field in panel.fields}),
+            len(panel.fields),
+            "field",
+            plugin_id,
+        )
+        return
+    if panel.secondary_key is None:
+        raise PluginLoadError(plugin_id, "person panel requires secondary_key")
     if {panel.primary_key, panel.secondary_key} - PUBLIC_TEXT_FIELDS:
         raise PluginLoadError(plugin_id, "invalid public title or subtitle field")
     _check_unique(

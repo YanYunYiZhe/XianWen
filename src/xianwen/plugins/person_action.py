@@ -99,6 +99,8 @@ def prepare_person_action(
     if not any(button.id == request.action_id for button in panel.actions):
         raise PluginActionError("invalid_action", "此面板没有该行动。")
     people = character_plugin.people
+    if people is None:
+        raise PluginActionError("invalid_action", "此面板不接受人物行动。")
     action = next(action for action in people.actions if action.id == request.action_id)
     person = next(
         (person for person in people.characters if person.id == request.target_id), None

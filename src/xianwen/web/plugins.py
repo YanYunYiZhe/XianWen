@@ -85,7 +85,7 @@ def plugin_options(root: Path | None = None) -> list[dict[str, object]]:
 def current_meta(plugin: LoadedSeedPlugin) -> PluginMeta:
     """当前安装声明的安装信息，统一插件的私有进度版本来源。"""
     schema = PLUGIN_STATE_SCHEMA
-    if plugin.person is not None:
+    if plugin.person is not None and plugin.person.people is not None:
         schema = plugin.person.people.state_schema
     return PluginMeta(plugin.version, plugin.api_version, schema)
 
@@ -145,6 +145,8 @@ def _progress_compatible(plugin: LoadedSeedPlugin, state: GameState) -> bool:
     if person_plugin is None:
         return True
     people = person_plugin.people
+    if people is None:
+        return True
     allowed = {
         person.id: frozenset(people.state_defaults) | frozenset(person.state_defaults)
         for person in people.characters

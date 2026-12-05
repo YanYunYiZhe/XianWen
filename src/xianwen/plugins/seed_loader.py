@@ -8,6 +8,7 @@ SeedEvent，由宿主传进 `prepare_turn(state, rng, seeds)` 的 `seeds`。
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -82,8 +83,15 @@ def load_seed_plugin(
     manifest = read_toml(directory / "plugin.toml", folder_name)
     plugin_id = _manifest_id(manifest, folder_name)
     plugin = _validate_manifest(manifest, directory, plugin_id)
-    document = read_toml(directory / "content" / "events.toml", plugin_id)
-    events = _validate_events(document, plugin_id, reserved_event_ids)
+    events_file = directory / "content" / "events.toml"
+    if events_file.exists():
+        events = _validate_events(
+            read_toml(events_file, plugin_id), plugin_id, reserved_event_ids
+        )
+    elif _declares_map_panel(directory):
+        events = ()
+    else:
+        raise PluginLoadError(plugin_id, "missing events.toml")
     version = required_text(plugin["version"], "plugin.version", plugin_id)
     person = load_person_plugin(
         directory,
@@ -100,6 +108,16 @@ def load_seed_plugin(
         events=events,
         person=person,
     )
+
+
+def _declares_map_panel(directory: Path) -> bool:
+    """ui.json 声明 provider = "core.map" 的插件不产生年度事件。"""
+    try:
+        payload = json.loads((directory / "ui.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    panel = payload.get("panel") if isinstance(payload, dict) else None
+    return isinstance(panel, dict) and panel.get("provider") == "core.map"
 
 
 def _manifest_id(manifest: dict[str, Any], folder_name: str) -> str:
