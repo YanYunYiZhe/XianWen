@@ -863,9 +863,9 @@ TIDE_SILT = SeedEvent(
         SeedChoice(
             id="grasp_the_residue",
             fallback_label="强吸泥沙里的残息",
-            result_hint="残息混浊，修为损耗按实际结算",
+            result_hint="残息混浊，立即散去残息并停手调息；效果由核心结算",
             fallback_result_text=(
-                "残息混着湿冷直冲胸口，你连忙散功，反倒损耗了原本的积累。"
+                "残息混着湿冷直冲胸口，你连忙散去残息，停手调息，等胸口的湿冷渐渐退去。"
             ),
             effects=_cultivation_delta(-1),
         ),

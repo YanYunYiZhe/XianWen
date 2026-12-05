@@ -157,3 +157,33 @@ def test_zero_cultivation_risk_text_matches_actual_floor(
     assert "-1" not in result.result_text
     assert "-1" not in choice.result_hint
     assert load_save(dump_save(result.state)) == result.state
+
+
+@pytest.mark.parametrize("cultivation,actual_change", [(0, 0), (1, -1), (2, -1)])
+def test_silt_residue_risk_uses_neutral_story_and_actual_effect(
+    cultivation, actual_change
+):
+    seed = next(seed for seed in BASE_SEEDS if seed.id == "base.tide_silt")
+    choice = next(choice for choice in seed.choices if choice.id == "grasp_the_residue")
+    state = _state(4, cultivation, "base.village")
+    prepared = prepare_turn(state, make_turn_rng(state), seeds=(seed,))
+    result = submit_choice(
+        prepared, seed.id, choice.id, prepared.pending.prepared_version, seeds=(seed,)
+    )
+    assert result.state.player.cultivation - cultivation == actual_change
+    entry = result.state.chronicle[-1]
+    assert (
+        sum(
+            effect.amount or 0
+            for effect in entry.applied_effects
+            if effect.effect_type == "cultivation_delta"
+        )
+        == actual_change
+    )
+    assert "散去残息" in result.result_text
+    assert "停手调息" in result.result_text
+    for text in (result.result_text, choice.result_hint):
+        assert "原本的积累" not in text
+        assert "损耗" not in text
+        assert "-1" not in text
+    assert load_save(dump_save(result.state)) == result.state
