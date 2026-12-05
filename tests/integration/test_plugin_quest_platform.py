@@ -1,12 +1,18 @@
 """验证任务状态、原子奖励、存档与关系事件的宿主接入。"""
 
+import html
 import json
+import re
 import shutil
 from dataclasses import replace
 from pathlib import Path
+from threading import Lock
+from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
+from xianwen.ai.mock import MockTurnGenerator
 from xianwen.core import (
     GameState,
     advance_world,
@@ -23,6 +29,8 @@ from xianwen.plugins import (
     execute_person_action,
     load_seed_plugins,
 )
+from xianwen.web import model
+from xianwen.web.plugins import collect_turn_seeds
 from xianwen.web.save import PluginMeta, dump_save, load_save
 
 PLUGIN_ID = "alan-example"
@@ -189,3 +197,138 @@ def test_completed_quest_unlocks_event_only_until_played(
         collect_plugin_seeds(quest_registry, prepared),
     )
     assert collect_plugin_seeds(quest_registry, completed.state) == ()
+
+
+def _page_state(page: str) -> GameState:
+    match = re.search(r'name="save" value="([^"]*)"', page)
+    assert match is not None
+    return load_save(html.unescape(match.group(1)))
+
+
+@pytest.mark.parametrize("with_model", [False, True])
+def test_web_relationship_event_prepare_resume_and_settle(
+    quest_registry: SeedPluginRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    client: TestClient,
+    with_model: bool,
+) -> None:
+    monkeypatch.setattr(
+        "xianwen.web.plugins.load_registry", lambda **kw: quest_registry
+    )
+    plugin = quest_registry.plugins[0]
+    meta = {PLUGIN_ID: PluginMeta(plugin.version, "2")}
+    state = _reach_delivery(quest_registry)
+    assert EVENT_ID not in {seed.id for seed in collect_turn_seeds(state, meta)}
+    state = execute_person_action(
+        quest_registry, state, _request(state, "deliver_herb")
+    ).state
+    assert EVENT_ID in {seed.id for seed in collect_turn_seeds(state, meta)}
+    # Search a reproducible seed where normal weighted selection picks the event.
+    for world_seed in range(100):
+        candidate = replace(
+            state,
+            world=replace(
+                state.world, core=replace(state.world.core, world_seed=world_seed)
+            ),
+        )
+        prepared = model.prepare_web_turn(
+            candidate, collect_turn_seeds(candidate, meta)
+        )
+        if prepared.pending is not None and prepared.pending.seed_id == EVENT_ID:
+            state = candidate
+            break
+    else:
+        pytest.fail("relationship event never entered ordinary selection")
+    sessions = {}
+    if with_model:
+        sessions[state.world.core.world_seed] = SimpleNamespace(
+            generator=MockTurnGenerator(), lock=Lock()
+        )
+    monkeypatch.setattr(model, "_sessions", sessions)
+    response = client.post("/game/next", data={"save": dump_save(state, meta)})
+    assert response.status_code == 200
+    prepared = _page_state(response.text)
+    pending = prepared.pending
+    assert pending is not None and pending.seed_id == EVENT_ID
+    saved = dump_save(prepared, meta)
+    resumed = client.post("/game/resume", data={"save": saved})
+    assert resumed.status_code == 200
+    assert _page_state(resumed.text) == prepared
+    response = client.post(
+        "/game/choice",
+        data={
+            "save": saved,
+            "event_id": pending.seed_id,
+            "choice_id": pending.choices[0].choice_id,
+            "expected_version": pending.prepared_version,
+        },
+    )
+    assert response.status_code == 200
+    settled = _page_state(response.text)
+    assert settled.chronicle[-1].event_id == EVENT_ID
+    assert settled.chronicle[-1].applied_effects
+    assert EVENT_ID not in {seed.id for seed in collect_turn_seeds(settled, meta)}
+
+
+def test_web_seed_pool_excludes_disabled_incompatible_and_bad_progress(
+    quest_registry: SeedPluginRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "xianwen.web.plugins.load_registry", lambda **kw: quest_registry
+    )
+    state = _reach_delivery(quest_registry)
+    state = execute_person_action(
+        quest_registry, state, _request(state, "deliver_herb")
+    ).state
+    assert EVENT_ID not in {seed.id for seed in collect_turn_seeds(state, {})}
+    meta = {PLUGIN_ID: PluginMeta("0.1.0", "2", state_schema=2)}
+    assert EVENT_ID not in {seed.id for seed in collect_turn_seeds(state, meta)}
+    bad_records = tuple(
+        replace(record, value="invalid") if record.key.endswith(".affinity") else record
+        for record in state.world.dynamic.plugin_states
+    )
+    bad_state = replace(
+        state,
+        world=replace(
+            state.world, dynamic=replace(state.world.dynamic, plugin_states=bad_records)
+        ),
+    )
+    assert EVENT_ID not in {
+        seed.id
+        for seed in collect_turn_seeds(bad_state, {PLUGIN_ID: PluginMeta("0.1.0", "2")})
+    }
+
+
+def test_missing_locked_plugin_preserves_save_and_refuses_effects(
+    quest_registry: SeedPluginRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    client: TestClient,
+) -> None:
+    state = _reach_delivery(quest_registry)
+    state = execute_person_action(
+        quest_registry, state, _request(state, "deliver_herb")
+    ).state
+    state = prepare_turn(
+        state, make_turn_rng(state), collect_plugin_seeds(quest_registry, state)
+    )
+    meta = {PLUGIN_ID: PluginMeta(quest_registry.plugins[0].version, "2")}
+    monkeypatch.setattr(
+        "xianwen.web.plugins.load_registry", lambda **kw: SeedPluginRegistry()
+    )
+    saved = dump_save(state, meta)
+    response = client.post("/game/resume", data={"save": saved})
+    assert response.status_code == 409
+    assert "恢复插件" in response.text
+    assert _page_state(response.text) == state
+    assert state.pending is not None
+    response = client.post(
+        "/game/choice",
+        data={
+            "save": saved,
+            "event_id": state.pending.seed_id,
+            "choice_id": state.pending.choices[0].choice_id,
+            "expected_version": state.pending.prepared_version,
+        },
+    )
+    assert response.status_code == 409
+    assert _page_state(response.text) == state

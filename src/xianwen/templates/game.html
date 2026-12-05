@@ -18,6 +18,11 @@
 {% endblock %}
 
 {% block body %}
+<details class="muted"><summary>运行详情</summary>
+<p>{{ model_status }}<br />
+本局已登记生成内容：地点 {{ state.world.dynamic.generated_content.locations | length }} ·
+人物 {{ state.world.dynamic.generated_content.characters | length }} ·
+事件 {{ state.world.dynamic.generated_content.events | length }}</p></details>
 <div class="layout">
   <aside class="panel player-panel">
     <div class="avatar" aria-hidden="true">散</div>
@@ -64,9 +69,6 @@
     <article class="scene-card">
       <p class="tag">本年际遇</p>
       <p class="scene-text">{{ pending.scene_text }}</p>
-      {% if pending.seed_id in state.world.dynamic.generated_content.events | map(attribute="id") | list %}
-      <p class="muted">生成事件 · {{ pending.seed_id }}</p>
-      {% endif %}
     </article>
     <form method="post" action="/game/choice">
       <p class="prompt">此刻，你作何选择</p>

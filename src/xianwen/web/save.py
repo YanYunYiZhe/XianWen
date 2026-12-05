@@ -148,6 +148,10 @@ def _decode(value: object) -> object:
         cls = _ALLOWED_BY_NAME.get(type_name)
         if cls is None:
             raise SaveFormatError(f"不允许的存档类型：{type_name}")
+        if cls is PendingTurn:
+            fields = dict(fields)
+            fields.setdefault("source_plugin_id", None)
+            fields.setdefault("seed_fingerprint", None)
         expected = {field.name for field in dataclasses.fields(cls)}
         if set(fields) != expected:
             raise SaveFormatError(f"{type_name} 的字段不匹配")
@@ -205,6 +209,16 @@ def _validate_structure(state: GameState) -> None:
         raise SaveFormatError("pending 节点类型错误")
     if not isinstance(pending.seed_id, str) or not pending.seed_id:
         raise SaveFormatError("pending.seed_id 必须是非空字符串")
+    if pending.source_plugin_id is not None and not isinstance(
+        pending.source_plugin_id, str
+    ):
+        raise SaveFormatError("pending.source_plugin_id 必须是字符串或空值")
+    if pending.seed_fingerprint is not None and (
+        not isinstance(pending.seed_fingerprint, str)
+        or len(pending.seed_fingerprint) != 64
+        or any(c not in "0123456789abcdef" for c in pending.seed_fingerprint)
+    ):
+        raise SaveFormatError("pending.seed_fingerprint 格式无效")
     if not isinstance(pending.scene_text, str):
         raise SaveFormatError("pending.scene_text 必须是字符串")
     if not isinstance(pending.prepared_version, int):
