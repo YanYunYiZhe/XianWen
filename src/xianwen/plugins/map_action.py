@@ -14,9 +14,11 @@ from typing import Literal
 from xianwen.core.state.game_state import GameState
 from xianwen.plugins.map_host import MapHostUnavailable, core_move_player
 from xianwen.plugins.map_panel import (
+    PENDING_REASON,
     SAME_LOCATION_REASON,
-    list_map_locations,
+    UNKNOWN_ORIGIN_NAME,
     move_blocked_reason,
+    project_map_view,
     read_map_panel,
     require_map_plugin,
 )
@@ -89,33 +91,34 @@ def prepare_map_move(
     panel = map_plugin.panel
     if request.expected_version != state.world.core.state_version:
         raise MapMoveError("stale_version", _STALE_VERSION_MESSAGE)
-    blocked = move_blocked_reason(state)
     if state.ended:
-        raise MapMoveError("game_ended", "本局已结束。")
+        raise MapMoveError("game_ended", move_blocked_reason(state))
+    blocked = move_blocked_reason(state)
     if blocked:
         raise MapMoveError("turn_pending", blocked)
     if request.action_id != panel.move.id:
         raise MapMoveError("invalid_action", "此面板没有该行动。")
 
-    locations = {place.id: place for place in list_map_locations(state)}
-    target = locations.get(request.target_location_id)
+    view = project_map_view(state)
+    target = view.location(request.target_location_id)
     if target is None:
         raise MapMoveError("invalid_target", "没有这个已登记地点。")
-    current = state.player.location_id
-    if target.id == current:
-        raise MapMoveError("already_there", SAME_LOCATION_REASON)
+    if target.is_current:
+        raise MapMoveError("already_there", target.reason or SAME_LOCATION_REASON)
+    if not target.can_move_to:
+        raise MapMoveError("turn_pending", target.reason or PENDING_REASON)
 
-    previous = locations.get(current or "")
+    origin = view.location(view.current_location_id or "")
     return MapMovePlan(
         plugin_id=request.plugin_id,
         panel_id=request.panel_id,
         action_id=request.action_id,
         target_location_id=target.id,
         expected_version=request.expected_version,
-        from_location_id=current,
+        from_location_id=view.current_location_id,
         message=_result_text(
             panel.move.result_text,
-            from_name=previous.name if previous is not None else "原处",
+            from_name=origin.name if origin is not None else UNKNOWN_ORIGIN_NAME,
             to_name=target.name,
         ),
     )

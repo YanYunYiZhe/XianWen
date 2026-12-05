@@ -140,7 +140,7 @@ def test_map_panel_reads_core_locations_and_blocks_current(tmp_path: Path) -> No
     rows = {row["id"]: row for row in snapshot["locations"]}
     assert rows["base.village"]["is_current"] is True
     assert rows["base.village"]["can_move_to"] is False
-    assert rows["base.village"]["reason"] == "你已在此地。"
+    assert rows["base.village"]["reason"] == "你已经在此地。"
     assert rows["base.secret_realm"]["can_move_to"] is True
     assert rows["base.secret_realm"]["reason"] == ""
     # 地点表来自核心基础内容，插件没有自带地点。
@@ -154,13 +154,13 @@ def test_map_panel_is_blocked_by_pending_turn_and_ending(tmp_path: Path) -> None
     pending = prepare_turn(start_new_game(), Random(0))
     assert pending.pending is not None
     snapshot = read_map_panel(registry, pending, _PLUGIN_ID, _PANEL_ID)
-    assert snapshot["blocked_reason"] == "本年事件尚未结算，暂时无法动身。"
+    assert snapshot["blocked_reason"] == "请先完成当前事件，再前往其他地点。"
     assert snapshot["move"]["enabled"] is False
     assert all(row["can_move_to"] is False for row in snapshot["locations"])
 
     ended = replace(start_new_game(), ended=True, ending_id=ENDING_INITIATED)
     ended_snapshot = read_map_panel(registry, ended, _PLUGIN_ID, _PANEL_ID)
-    assert ended_snapshot["blocked_reason"] == "本局已结束。"
+    assert ended_snapshot["blocked_reason"] == "本局已结束，不能移动。"
 
 
 def test_move_uses_core_port_and_returns_new_view(tmp_path: Path) -> None:
@@ -361,6 +361,65 @@ def test_map_panel_cannot_carry_person_content(tmp_path: Path) -> None:
 
     assert registry.plugins == ()
     assert [error.plugin_id for error in registry.errors] == [_PLUGIN_ID]
+
+
+def test_core_map_interface_is_used_when_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """按 PR39 的真实形状验证接缝：位置参数 + MapMoveResult。"""
+    from types import SimpleNamespace
+
+    from xianwen import core as core_package
+
+    _write_map_plugin(tmp_path)
+    registry = _registry(tmp_path)
+    state = start_new_game()
+    calls: list[tuple[str, int]] = []
+
+    def fake_view(state: Any) -> Any:
+        places = []
+        for place in state.world.dynamic.locations:
+            is_current = place.id == state.player.location_id
+            places.append(
+                SimpleNamespace(
+                    id=place.id,
+                    name=place.name,
+                    description=place.description,
+                    is_current=is_current,
+                    can_travel=not is_current,
+                    unavailable_reason="你已经在此地。" if is_current else None,
+                )
+            )
+        return SimpleNamespace(
+            current_location_id=state.player.location_id, locations=tuple(places)
+        )
+
+    def fake_move(
+        state: Any, target_location_id: str, *, expected_version: int
+    ) -> Any:
+        calls.append((target_location_id, expected_version))
+        return SimpleNamespace(
+            state=_move(
+                state,
+                target_location_id=target_location_id,
+                expected_version=expected_version,
+            ),
+            from_location_id=state.player.location_id,
+            target_location_id=target_location_id,
+        )
+
+    monkeypatch.setattr(core_package, "get_map_view", fake_view, raising=False)
+    monkeypatch.setattr(core_package, "move_player", fake_move, raising=False)
+
+    view = read_map_panel(registry, state, _PLUGIN_ID, _PANEL_ID)
+    assert view["current_location_id"] == "base.village"
+    rows = {row["id"]: row for row in view["locations"]}
+    assert rows["base.village"]["can_move_to"] is False
+
+    result = execute_map_move(registry, state, _request(state))
+    assert calls == [("base.secret_realm", state.world.core.state_version)]
+    assert result.state.player.location_id == "base.secret_realm"
+    assert result.view["current_location_id"] == "base.secret_realm"
 
 
 def test_existing_person_and_event_plugins_still_load() -> None:
