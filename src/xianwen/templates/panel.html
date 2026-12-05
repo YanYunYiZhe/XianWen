@@ -23,10 +23,10 @@
     <div class="avatar" aria-hidden="true">散</div>
     <p class="identity">{{ state.player.identity }}</p>
     <dl class="stats">
-      <div><dt>修为</dt><dd>{{ state.player.cultivation }}</dd></div>
-      <div><dt>境界</dt><dd>{{ state.player.realm }}</dd></div>
-      <div><dt>所在</dt><dd>{{ location_name }}</dd></div>
-      <div><dt>此行</dt><dd>第 {{ state.world.core.year }} 年</dd></div>
+      <div><dt>修为</dt><dd data-stat="cultivation">{{ state.player.cultivation }}</dd></div>
+      <div><dt>境界</dt><dd data-stat="realm">{{ state.player.realm }}</dd></div>
+      <div><dt>所在</dt><dd data-stat="location">{{ location_name }}</dd></div>
+      <div><dt>此行</dt><dd data-stat="year">第 {{ state.world.core.year }} 年</dd></div>
     </dl>
     <blockquote>十年修行，一念之间。山雨欲来，灵潮将至。</blockquote>
   </aside>

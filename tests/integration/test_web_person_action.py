@@ -71,6 +71,10 @@ def test_talk_updates_affinity_and_returns_new_save(client: TestClient) -> None:
     assert "好感" in data["message"]
     assert data["state_version"] == before + 1
     assert data["prepared_version"] is not None
+    assert data["summary"]["year"] == 1
+    assert data["summary"]["cultivation"] == 0
+    assert data["summary"]["location_name"] == "青石村口"
+    assert data["summary"]["realm"]
 
     item = data["view"]["items"][0]
     assert item["id"] == "alan-example.alan"

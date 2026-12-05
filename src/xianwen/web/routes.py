@@ -311,6 +311,12 @@ async def person_action(request: Request) -> JSONResponse:
             "state_version": updated.world.core.state_version,
             "prepared_version": None if pending is None else pending.prepared_version,
             "view": dataclasses.asdict(view),
+            "summary": {
+                "year": updated.world.core.year,
+                "cultivation": updated.player.cultivation,
+                "realm": updated.player.realm,
+                "location_name": _location_name(updated),
+            },
             "save": dump_save(
                 updated, effective_plugins(registry, loaded.plugins, updated)
             ),

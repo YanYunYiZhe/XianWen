@@ -166,6 +166,7 @@ async function submitPanelAction(panel, button) {
       return;
     }
     applyPanelView(panel, data.view);
+    applySummary(data.summary);
     showPanelMessage(panel, data.message || "", false);
     persistSave(data.save);
   } catch (error) {
@@ -221,6 +222,24 @@ function applyPanelView(panel, view) {
         ? button.label
         : button.label + "（" + button.reason + "）";
     });
+  });
+}
+
+function applySummary(summary) {
+  if (!summary) {
+    return;
+  }
+  const values = {
+    cultivation: summary.cultivation,
+    realm: summary.realm,
+    location: summary.location_name,
+    year: "第 " + summary.year + " 年",
+  };
+  document.querySelectorAll("[data-stat]").forEach((node) => {
+    const value = values[node.dataset.stat];
+    if (value !== undefined) {
+      node.textContent = value;
+    }
   });
 }
 
