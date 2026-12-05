@@ -1,11 +1,13 @@
-"""由核心提交插件私有键值，不解释插件的业务字段。"""
+"""由核心原子提交插件私有键值与可选任务奖励。"""
 
 import re
 from dataclasses import replace
 
+from xianwen.core.state.chronicle import ChronicleEntry
 from xianwen.core.state.game_state import GameState
 from xianwen.core.state.world_state import (
     PluginStateRecord,
+    StandardEffect,
     StateVersionConflictError,
     apply_state_transition,
     build_state_transition,
@@ -30,6 +32,7 @@ def commit_plugin_updates(
     plugin_id: str,
     expected_version: int,
     updates: tuple[PluginStateRecord, ...],
+    reward: StandardEffect | None = None,
 ) -> GameState:
     """按键覆盖本插件记录，并生成不推进年度的新快照。
 
@@ -54,6 +57,7 @@ def commit_plugin_updates(
         raise InvalidPluginStateUpdateError("invalid number of plugin updates")
     if state.pending is not None and state.pending.prepared_version != current_version:
         raise InvalidPluginStateUpdateError("pending version does not match game state")
+    reward_amount = _reward_amount(reward) if reward is not None else 0
 
     changes: dict[tuple[str, str], PluginStateRecord] = {}
     for record in updates:
@@ -81,17 +85,55 @@ def commit_plugin_updates(
         raise InvalidPluginStateUpdateError("too many plugin state records")
 
     new_dynamic = replace(state.world.dynamic, plugin_states=tuple(merged.values()))
+    player = state.player
+    chronicle = state.chronicle
+    effects: tuple[StandardEffect, ...] = ()
+    if reward is not None:
+        player = replace(player, cultivation=player.cultivation + reward_amount)
+        effects = (reward,)
+        event_id = f"plugin-action.{plugin_id}"
+        chronicle = (
+            *chronicle,
+            ChronicleEntry(
+                id=f"{event_id}.{current_version + 1}",
+                turn=state.world.core.turn,
+                year=state.world.core.year,
+                event_id=event_id,
+                choice_id="reward",
+                location_id=player.location_id,
+                involved_character_ids=(),
+                summary=f"获得修为 +{reward_amount}。",
+                applied_effects=effects,
+                summary_source="fallback",
+            ),
+        )
     transition = build_state_transition(
         state.world,
         expected_version=expected_version,
         new_dynamic=new_dynamic,
+        applied_effects=effects,
         source="plugin",
     )
     new_world = apply_state_transition(state.world, transition)
     pending = state.pending
     if pending is not None:
         pending = replace(pending, prepared_version=new_world.core.state_version)
-    return replace(state, world=new_world, pending=pending)
+    return replace(
+        state, player=player, world=new_world, pending=pending, chronicle=chronicle
+    )
+
+
+def _reward_amount(reward: StandardEffect) -> int:
+    if (
+        not isinstance(reward, StandardEffect)
+        or reward.effect_type != "cultivation_delta"
+        or reward.target_id not in (None, "player")
+        or reward.value is not None
+        or type(reward.amount) is not int
+        or not 1 <= reward.amount <= 2
+    ):
+        raise InvalidPluginStateUpdateError("invalid plugin cultivation reward")
+    return reward.amount
 
 
 def _validate_record(record: PluginStateRecord) -> None:
