@@ -39,6 +39,7 @@ from xianwen.plugins.people import PluginUI
 from xianwen.web.model import prepare_web_turn, start_web_game
 from xianwen.web.panel import PanelViewError, build_panel_view
 from xianwen.web.plugins import (
+    collect_turn_seeds,
     compatible_ids,
     current_meta,
     effective_plugins,
@@ -103,8 +104,11 @@ async def start_game(request: Request) -> HTMLResponse:
     """创建新游戏并准备第一回合；开局勾选即本局锁定名单。"""
     form = await request.form()
     registry = load_registry(enabled=_selected_plugins(form))
-    state = await run_in_threadpool(prepare_web_turn, start_web_game())
-    return _render_turn(request, state, _plugin_meta(registry))
+    plugins = _plugin_meta(registry)
+    state = start_web_game()
+    seeds = collect_turn_seeds(state, plugins)
+    state = await run_in_threadpool(prepare_web_turn, state, seeds)
+    return _render_turn(request, state, plugins)
 
 
 @router.post("/game/choice", response_class=HTMLResponse)
@@ -134,7 +138,13 @@ def play_choice(
         )
 
     try:
-        result = submit_choice(state, event_id, choice_id, version)
+        result = submit_choice(
+            state,
+            event_id,
+            choice_id,
+            version,
+            seeds=collect_turn_seeds(state, loaded.plugins),
+        )
     except (InvalidSeedTurnError, GameEndedError):
         return _render_turn(
             request,
@@ -164,7 +174,20 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
         return _render_ending(request, state)
 
     try:
-        state = prepare_web_turn(state)
+        seeds = collect_turn_seeds(state, loaded.plugins)
+        if (
+            state.pending is not None
+            and state.pending.seed_id.partition(".")[0] in loaded.plugins
+            and state.pending.seed_id not in {seed.id for seed in seeds}
+        ):
+            return _render_turn(
+                request,
+                state,
+                loaded.plugins,
+                error="当前事件所属插件缺失或不兼容，请恢复插件后继续。",
+                status_code=409,
+            )
+        state = prepare_web_turn(state, seeds)
     except GameEndedError:
         return _render_ending(request, state)
     return _render_turn(request, state, loaded.plugins)

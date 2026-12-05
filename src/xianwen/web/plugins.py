@@ -7,14 +7,17 @@
 
 import os
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from pathlib import Path
 
+from xianwen.core import BASE_SEEDS, SeedEvent
 from xianwen.core.state.game_state import GameState
 from xianwen.plugins import (
     LoadedSeedPlugin,
     PluginConfigError,
     PluginLoadError,
     SeedPluginRegistry,
+    collect_plugin_seeds,
     list_plugin_ui,
     load_plugin_config,
     load_seed_plugins,
@@ -192,3 +195,15 @@ def plugin_config_error(root: Path | None = None) -> str | None:
     except PluginConfigError:
         return "插件启停配置 plugins.toml 无效，未预勾选任何插件，请手动选择。"
     return None
+
+
+def collect_turn_seeds(
+    state: GameState, stored: Mapping[str, PluginMeta]
+) -> tuple[SeedEvent, ...]:
+    """按本局名单、兼容规则和人物条件组装年度可信种子。"""
+    registry = load_registry(enabled=stored)
+    available = compatible_ids(registry, stored, state)
+    registry = replace(
+        registry, plugins=tuple(p for p in registry.plugins if p.id in available)
+    )
+    return (*BASE_SEEDS, *collect_plugin_seeds(registry, state))

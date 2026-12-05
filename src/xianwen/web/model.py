@@ -1,6 +1,7 @@
 """服务端的 Web 单局模型预算与回合准备。"""
 
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from secrets import randbits
 from threading import Lock
@@ -8,7 +9,7 @@ from threading import Lock
 import httpx
 
 from xianwen.ai.deepseek import DeepSeekTurnGenerator
-from xianwen.core import make_turn_rng, prepare_turn, start_new_game
+from xianwen.core import SeedEvent, make_turn_rng, prepare_turn, start_new_game
 from xianwen.core.state.game_state import GameState
 
 _MAX_SESSIONS = 128
@@ -41,14 +42,17 @@ def start_web_game() -> GameState:
     return start_new_game(world_seed=world_seed)
 
 
-def prepare_web_turn(state: GameState) -> GameState:
+def prepare_web_turn(
+    state: GameState, seeds: Sequence[SeedEvent] | None = None
+) -> GameState:
     """沿用当前局的预算；较旧的存档仍可用后备文本游玩。"""
     rng = make_turn_rng(state)
     if state.pending is not None:
-        return prepare_turn(state, rng)
+        return prepare_turn(state, rng, seeds=seeds)
     with _sessions_lock:
         session = _sessions.get(state.world.core.world_seed)
     if session is None:
-        return prepare_turn(state, rng)
+        return prepare_turn(state, rng, seeds=seeds)
     with session.lock:
-        return prepare_turn(state, rng, generator=session.generator)
+        return prepare_turn(state, rng, seeds=seeds, generator=session.generator)
+
