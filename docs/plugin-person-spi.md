@@ -14,15 +14,22 @@ B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D �
 
 B 负责校验清单和 UI 的 ID、版本一致性，以及字段类型、未知字段、重复 ID、未登记地点和无效引用。同名面板或行动可以出现在不同插件中，宿主通过插件 ID 区分。
 
-宿主按本局显式名单调用 v2 加载器。两份人物声明都缺失时按事件插件处理；只提供一份或校验失败时，整个插件进入 `registry.errors`，包括该插件的事件。现阶段人物状态字段为整数，公开文本字段为 `name`、`subtitle`、`location_name`，公开数值字段为 `affinity`。场景通过 `location_ids` 提供当局已登记地点集合，省略时使用基础地点。
+宿主按本局显式名单调用 v2 加载器。两份人物声明都缺失时按事件插件处理；只提供一份或校验失败时，整个插件进入 `registry.errors`，包括该插件的事件。人物状态字段支持整数、字符串和布尔值，公开文本字段为 `name`、`subtitle`、`location_name`、`quest_status`，公开数值字段为 `affinity`。场景通过 `location_ids` 提供当局已登记地点集合，省略时使用基础地点。
 
-C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。宿主从本局已登记的地点读取显示名，前端直接渲染。C2 任务状态采用宿主显式公开字段，例如 `quest_status` 由宿主把经过校验的任务阶段转为可展示文字。首轮白名单暂不接收该字段。
+C1 可声明 `{ "key": "location_name", "label": "地点", "kind": "text" }`。宿主从本局已登记的地点读取显示名，前端直接渲染。C2 可声明 `{ "key": "quest_status", "label": "任务状态", "kind": "text" }`。插件须在 `state_defaults` 声明字符串类型的 `quest_status`，面板直接展示当前值，例如 `accepted`。
 
 ### 交谈条件和变更
 
 `target_ids` 限定行动对象。`at_target_location` 比较权威快照的 `player.location_id` 与该人物已登记的 `location_id`。移动由核心结算，面板查询和行动提交都重新读取移动后的地点。`state_year_ne` 比较目标人物的 `talked_year` 和核心年份，`state_int_lt` 检查整数状态低于阈值。按声明顺序短路，面板禁用的 `reason` 与行动失败的 `message` 都来自首条未满足条件。阿岚的顺序是地点、本年是否已交谈、好感是否已满。
 
-`increment_int` 增加目标人物的好感，`set_current_year` 将 `talked_year` 写成当前年份。初值 `talked_year = 0` 表示未交谈。B 依据声明计算变更，两项一起提交。年份字段由 `state_year_ne` 或 `set_current_year` 标识。同一个字段不能既作为年份，又作为可累加数值或公开的好感字段；加载时拒绝这种声明。首版 `result_text` 是固定纯文本，花括号按普通字符展示。任务奖励由核心校验并应用；任务阶段、一次性领奖和关系阈值触发候选事件属于第二轮，结局变化需另行确认核心边界。
+`increment_int` 增加目标人物的好感，`set_current_year` 将 `talked_year` 写成当前年份。初值 `talked_year = 0` 表示未交谈。B 依据声明计算变更，两项一起提交。年份字段由 `state_year_ne` 或 `set_current_year` 标识。同一个字段不能既作为年份，又作为可累加数值或公开的好感字段；加载时拒绝这种声明。`result_text` 是固定纯文本，花括号按普通字符展示。
+
+### 任务奖励和后续事件
+
+- 用 `state_int_gte`、`state_str_eq`、`state_bool_eq` 读取目标人物的整数、字符串和布尔字段，均须声明 `key`、`value` 与 `reason`。`year_gte` 直接比较核心年份，须声明正整数 `value` 和 `reason`。
+- 用 `set_str` 和 `set_bool` 提交同类型字段的新值。任务阶段可从 `none` 改为 `accepted`，已有任务完成时改为 `done`。交付好感变化仍用 `increment_int`，必须在公开好感条允许的范围内。
+- `standard_effects` 可以省略或为空。修为奖励示例为 `[{"effect_type": "cultivation_delta", "amount": 2}]`，每次行动最多一项，数额只接受整数 1 或 2。领奖条件必须检查领取标记为 `false`，同一个行动必须将该标记置为 `true`。该插件的其他行动也不得把领取标记重置。修为、任务阶段、领取标记与事件簿在同一次核心提交中生效。
+- `people.json` 的可选 `event_gates` 由 `{event_id, target_id, conditions}` 组成，事件来自同插件的 `content/events.toml`，人物来自同插件声明，条件沿用行动语义。事件未结算且满足门槛时可传入核心候选池。留空则保留原事件行为。种子仍遵循地点、年份、权重和灵潮年规则，插件无法指定核心结局。
 
 ## 2. 宿主查询与 HTTP 接口
 
@@ -46,7 +53,7 @@ panel = read_person_panel(registry, state, "alan-example", "people")
 
 宿主用 `PersonActionRequest.model_validate(payload)` 解析 JSON，字段缺失、额外或类型错误交由 Web 映射为 `invalid_request`。调用 `prepare_person_action(registry, state, request)` 复核同一局的当前快照。交谈与面板共用状态解析、目标、地点和条件顺序。
 
-函数返回 `PersonActionPlan(plugin_id, expected_version, updates, result_text)`。`expected_version` 只表示提交前的快照版本，`updates` 是当前插件要提交的 `PluginStateRecord` 元组。阿岚的交谈计划同时包含好感及本年交谈记录，只有 A 的原子入口提交成功后，D 才能返回成功结果并更新存档。函数失败抛出 `PluginActionError` 或 `PluginPanelError`，`GameState` 保持原样。计划可在同一旧快照上重复计算，防止同版本重复生效由实际提交时的版本比较保证。
+函数返回 `PersonActionPlan(plugin_id, expected_version, updates, result_text, reward)`。`expected_version` 只表示提交前的快照版本，`updates` 是当前插件要提交的 `PluginStateRecord` 元组，`reward` 是可选的修为奖励提案。核心原子提交成功后，宿主才能返回结果并更新存档。函数失败抛出 `PluginActionError` 或 `PluginPanelError`，`GameState` 保持原样。计划可在同一旧快照上重复计算，实际提交时按当前版本阻止重放。
 
 ### 宿主执行交谈
 

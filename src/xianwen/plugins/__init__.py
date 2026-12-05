@@ -28,6 +28,7 @@ from xianwen.plugins.person_action import (
     execute_person_action,
     prepare_person_action,
 )
+from xianwen.plugins.person_events import collect_plugin_seeds
 from xianwen.plugins.person_panel import (
     PluginPanelError,
     list_plugin_ui,
@@ -38,6 +39,7 @@ from xianwen.plugins.seed_loader import load_seed_plugin
 from xianwen.plugins.seed_registry import load_seed_plugins
 
 __all__ = [
+    "collect_plugin_seeds",
     "CONFIG_FILENAME",
     "LoadedPlugin",
     "LoadedSeedPlugin",

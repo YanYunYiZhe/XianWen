@@ -8,6 +8,7 @@ import pytest
 from xianwen.core import (
     InvalidPluginStateUpdateError,
     PluginStateRecord,
+    StandardEffect,
     StateVersionConflictError,
     commit_plugin_updates,
     prepare_turn,
@@ -94,6 +95,49 @@ def test_invalid_batch_keeps_original_state(
         )
     assert original.world.dynamic.plugin_states == ()
     assert original.world.core.state_version == 1
+
+
+@pytest.mark.parametrize(
+    "reward",
+    [
+        StandardEffect("move", target_id="base.secret_realm"),
+        StandardEffect("cultivation_delta", amount=True),
+        StandardEffect("cultivation_delta", amount=3),
+        StandardEffect("cultivation_delta", target_id="another", amount=2),
+    ],
+)
+def test_invalid_reward_cannot_commit_claim_flag(reward: StandardEffect) -> None:
+    original = start_new_game()
+    with pytest.raises(
+        InvalidPluginStateUpdateError, match="invalid plugin cultivation"
+    ):
+        commit_plugin_updates(
+            original,
+            plugin_id="alan-example",
+            expected_version=1,
+            updates=(PluginStateRecord("alan-example", "alan.reward_claimed", True),),
+            reward=reward,
+        )
+    assert original == start_new_game()
+
+
+def test_core_records_plugin_reward_without_assuming_a_person_quest() -> None:
+    original = start_new_game()
+    reward = StandardEffect("cultivation_delta", amount=2)
+    changed = commit_plugin_updates(
+        original,
+        plugin_id="cave-exploration",
+        expected_version=original.world.core.state_version,
+        updates=(PluginStateRecord("cave-exploration", "visited", True),),
+        reward=reward,
+    )
+
+    (entry,) = changed.chronicle
+    assert entry.event_id == "plugin-action.cave-exploration"
+    assert entry.choice_id == "reward"
+    assert entry.summary == "获得修为 +2。"
+    assert entry.applied_effects == (reward,)
+    assert changed.player.cultivation - original.player.cultivation == 2
 
 
 def test_update_without_pending_does_not_prepare_an_event() -> None:
