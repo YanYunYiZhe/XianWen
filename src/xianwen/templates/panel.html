@@ -4,7 +4,7 @@
 {% block body_class %}page-game{% endblock %}
 
 {% block topnav %}
-<a class="nav-link" href="/">游历</a>
+<a class="nav-link" href="/">首页</a>
 <button class="nav-link" type="button" id="chronicle-open">事件簿</button>
 {% for entry in plugin_entries %}
 <form class="nav-form" method="post" action="/game/panel">
@@ -41,7 +41,7 @@
       {% if panel_reason %}
       <p class="muted">{{ panel_reason }}</p>
       {% endif %}
-      <p class="muted">基础回合不受影响，可以继续游历。</p>
+      <p class="muted">基础回合不受影响，可以继续当前回合。</p>
     </section>
     {% else %}
     {% include "_panel.html" %}

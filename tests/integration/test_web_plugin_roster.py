@@ -45,6 +45,13 @@ def _start(client: TestClient, *plugin_ids: str, choose: bool = True) -> str:
     return response.text
 
 
+def test_game_page_has_single_person_panel_entry(client: TestClient) -> None:
+    page = _start(client, "alan-example")
+
+    assert "查看人物志" not in page
+    assert page.count('action="/game/panel"') == 1
+
+
 def test_start_page_lists_installed_plugins(client: TestClient) -> None:
     page = client.get("/").text
 

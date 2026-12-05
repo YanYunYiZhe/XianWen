@@ -4,7 +4,7 @@
 {% block body_class %}page-game{% endblock %}
 
 {% block topnav %}
-<a class="nav-link is-active" href="/">游历</a>
+<a class="nav-link" href="/">首页</a>
 <button class="nav-link" type="button" id="chronicle-open">事件簿</button>
 {% for entry in plugin_entries %}
 <form class="nav-form" method="post" action="/game/panel">
@@ -46,8 +46,6 @@
       {% endif %}
     </section>
     <blockquote>十年修行，一念之间。山雨欲来，灵潮将至。</blockquote>
-    <button class="btn secondary" type="button" disabled>查看人物志</button>
-    <p class="muted">人物志将在插件接入后开放。</p>
   </aside>
 
   <main class="panel round-panel">

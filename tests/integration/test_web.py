@@ -385,7 +385,8 @@ def test_resume_ended_save_shows_ending(client: TestClient) -> None:
 
 def test_game_page_has_top_nav(client: TestClient) -> None:
     page = client.post("/game/start").text
-    assert "游历" in page
+    assert "首页" in page
+    assert "游历" not in page
     assert 'id="chronicle-open"' in page
     assert 'id="chronicle-dialog"' in page
     assert "设置" in page
