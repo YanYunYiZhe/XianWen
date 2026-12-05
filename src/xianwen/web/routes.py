@@ -36,7 +36,11 @@ from xianwen.plugins import (
     read_person_panel,
 )
 from xianwen.plugins.people import PluginUI
-from xianwen.web.model import prepare_web_turn, start_web_game
+from xianwen.web.model import (
+    describe_model_session,
+    prepare_web_turn,
+    start_web_game,
+)
 from xianwen.web.panel import PanelViewError, build_panel_view
 from xianwen.web.plugins import (
     collect_turn_seeds,
@@ -422,6 +426,7 @@ def _render_turn(
         {
             "state": state,
             "pending": pending,
+            "model_status": describe_model_session(state),
             "location_name": _location_name(state),
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "plugin_entries": visible_entries(registry, plugins, state),
@@ -495,4 +500,7 @@ def _location_name(state: GameState) -> str:
     location_id = state.player.location_id
     if location_id is None:
         return "未知之地"
-    return _LOCATION_NAMES.get(location_id, location_id)
+    return next(
+        (item.name for item in state.world.dynamic.locations if item.id == location_id),
+        _LOCATION_NAMES.get(location_id, location_id),
+    )

@@ -160,7 +160,7 @@ def test_web_model_restores_generated_content_and_keeps_budget(
     monkeypatch.setattr(model, "_sessions", {})
     with httpx.Client(transport=httpx.MockTransport(respond)) as model_client:
         monkeypatch.setattr(model, "_client", model_client)
-        opened = client.post("/game/start")
+        opened = client.post("/game/start", data={"plugin_choice": "1"})
         assert opened.status_code == 200
         assert "【模拟扩写】" in opened.text
         save = _hidden(opened.text, "save")

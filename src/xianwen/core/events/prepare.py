@@ -163,13 +163,22 @@ def _try_commit_generated_content(
             trusted_seed=seed,
             generator_version=_generator_version(generator),
         )
-        return commit_generated_content(
+        committed = commit_generated_content(
             world,
             bundle,
             expected_version=world.core.state_version,
         )
+        _record_content_result(generator, accepted=True)
+        return committed
     except Exception:
+        _record_content_result(generator, accepted=False)
         return world
+
+
+def _record_content_result(generator: TurnGenerator, *, accepted: bool) -> None:
+    callback = getattr(generator, "record_content_result", None)
+    if callable(callback):
+        callback(accepted)
 
 
 def _generator_version(generator: TurnGenerator) -> str:

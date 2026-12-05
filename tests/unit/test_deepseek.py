@@ -135,7 +135,7 @@ def test_call_budget_counts_failed_drafts_and_stops_requests() -> None:
     assert generator.budget_exhausted
 
 
-@pytest.mark.parametrize("mode", ["valid", "malformed", "rejected"])
+@pytest.mark.parametrize("mode", ["valid", "malformed", "rejected", "no_reward"])
 def test_content_proposal_shares_the_narrative_request(mode: str) -> None:
     seed = BASE_SEEDS[0]
     mock = MockTurnGenerator()
@@ -148,6 +148,9 @@ def test_content_proposal_shares_the_narrative_request(mode: str) -> None:
         content["locations"] = "invalid"
     elif mode == "rejected":
         content["events"][0]["location_id"] = "unknown.location"
+    elif mode == "no_reward":
+        for choice in content["events"][0]["choices"]:
+            choice["effects"] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -178,7 +181,7 @@ def test_content_proposal_shares_the_narrative_request(mode: str) -> None:
     assert generator.tokens == 512
     assert prepared.pending is not None
     assert prepared.pending.scene_text == narrative.scene_text
-    if mode == "valid":
+    if mode in {"valid", "no_reward"}:
         generated = prepared.world.dynamic.generated_content
         assert len(generated.locations) == 1
         assert len(generated.characters) == 1
@@ -211,6 +214,28 @@ def test_content_proposal_shares_the_narrative_request(mode: str) -> None:
         ).state
         assert settled.chronicle[-1].event_id == generated.events[0].id
         assert settled.chronicle[-1].choice_id == choice.choice_id
-        assert settled.player.cultivation == restored.player.cultivation + 1
+        assert settled.player.cultivation == restored.player.cultivation + (
+            0 if mode == "no_reward" else 1
+        )
+        assert generator.content_status == "内容提案已登记"
+        if mode == "no_reward":
+            assert choice.result_text == draft.events[0].choices[0].result_text
+            assert settled.chronicle[-1].applied_effects == ()
     else:
         assert prepared.world == started.world
+        assert "未登记" in generator.content_status
+
+
+def test_auth_failure_retains_safe_reason_on_later_turns() -> None:
+    calls = []
+
+    def reject(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(401, text="secret-must-not-appear")
+
+    with httpx.Client(transport=httpx.MockTransport(reject)) as client:
+        generator = DeepSeekTurnGenerator(client, "test-key")
+        for _ in range(2):
+            prepare_turn(start_new_game(), Random(0), (BASE_SEEDS[0],), generator)
+            assert generator.last_error == "模型服务返回 HTTP 401"
+    assert len(calls) == 1

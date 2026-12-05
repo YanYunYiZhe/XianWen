@@ -55,3 +55,18 @@ def prepare_web_turn(
         return prepare_turn(state, rng, seeds=seeds)
     with session.lock:
         return prepare_turn(state, rng, seeds=seeds, generator=session.generator)
+
+
+def describe_model_session(state: GameState) -> str:
+    """只展示当前服务端会话状态，不输出 Key 或模型响应。"""
+    with _sessions_lock:
+        session = _sessions.get(state.world.core.world_seed)
+    if session is None:
+        return "叙事来源：后备文本（本局没有可用模型会话，请配置 Key 后新开一局）"
+    with session.lock:
+        generator = session.generator
+        if getattr(generator, "used_model", False):
+            status = getattr(generator, "content_status", "")
+            return f"叙事来源：DeepSeek（本回合扩写成功）；{status}"
+        reason = getattr(generator, "last_error", None) or "本回合未成功调用模型"
+        return f"叙事来源：后备文本（{reason}）"
