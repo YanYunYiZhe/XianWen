@@ -27,6 +27,14 @@ from xianwen.core.events.foreshadow import (
     select_due_foreshadows,
     select_payoff_seed,
 )
+from xianwen.core.events.map_travel import (
+    InvalidMapMoveError,
+    MapLocation,
+    MapMoveResult,
+    MapView,
+    get_map_view,
+    move_player,
+)
 from xianwen.core.events.narrative import (
     InvalidNarrativeDraftError,
     NarrativeChoice,
@@ -239,6 +247,12 @@ __all__ = [
     "render_fallback_event",
     "select_candidate_seeds",
     "start_new_game",
+    "InvalidMapMoveError",
+    "MapLocation",
+    "MapMoveResult",
+    "MapView",
+    "get_map_view",
+    "move_player",
     "submit_choice",
     "validate_narrative_draft",
     # 新种子回合

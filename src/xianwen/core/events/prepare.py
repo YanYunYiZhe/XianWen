@@ -27,7 +27,7 @@ from xianwen.core.events.narrative import (
     validate_narrative_draft,
 )
 from xianwen.core.events.pool import collect_seed_pool
-from xianwen.core.events.seed import SeedEvent
+from xianwen.core.events.seed import SeedEvent, seed_fingerprint
 from xianwen.core.events.selection import (
     NoEligibleSeedError,
     RandomSource,
@@ -91,6 +91,7 @@ def prepare_turn(
         )
     pending = _pending_from_rendered(
         rendered,
+        seed=_candidate_by_id(candidates, rendered.seed_id),
         prepared_version=world.core.state_version,
         due_foreshadow_ids=due_ids,
         payoff_seed_id=payoff_seed_id,
@@ -163,13 +164,25 @@ def _try_commit_generated_content(
             trusted_seed=seed,
             generator_version=_generator_version(generator),
         )
-        return commit_generated_content(
+        committed = commit_generated_content(
             world,
             bundle,
             expected_version=world.core.state_version,
         )
+        _record_content_result(generator, accepted=True)
+        return committed
     except Exception:
+        _record_content_result(generator, accepted=False)
         return world
+
+
+def _record_content_result(generator: TurnGenerator, *, accepted: bool) -> None:
+    try:
+        callback = getattr(generator, "record_content_result", None)
+        if callable(callback):
+            callback(accepted)
+    except Exception:
+        pass  # 可选诊断绝不能影响登记结果或核心后备路径。
 
 
 def _generator_version(generator: TurnGenerator) -> str:
@@ -192,6 +205,7 @@ def _candidate_by_id(
 def _pending_from_rendered(
     rendered: RenderedEvent,
     *,
+    seed: SeedEvent,
     prepared_version: int,
     due_foreshadow_ids: tuple[str, ...],
     payoff_seed_id: str | None,
@@ -199,6 +213,8 @@ def _pending_from_rendered(
     """把展示事件和本回到期伏笔写入待选回合。"""
     return PendingTurn(
         seed_id=rendered.seed_id,
+        source_plugin_id=seed.source_plugin_id,
+        seed_fingerprint=seed_fingerprint(seed),
         scene_text=rendered.scene_text,
         choices=tuple(
             PendingChoice(
