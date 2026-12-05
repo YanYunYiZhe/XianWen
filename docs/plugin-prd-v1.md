@@ -109,7 +109,7 @@
 | 冲突与恢复 | 重复 ID、版本不符、刷新恢复都有测试 |
 | 数据边界 | 插件只写 `plugin_states`；效果经核心校验 |
 | 地图插件可以没有事件和人物 | `ui.json` 只有 `map_view` 面板即可加载并出现在导航里（`tests/unit/test_map_plugin_contract.py`） |
-| 地图数据只来自核心 | 面板投影读 `BASE_LOCATIONS` 加 `dynamic.locations`；插件声明里出现地点表即拒绝 |
+| 地图数据只来自核心 | 面板投影读核心 `get_map_view`（只遍历 `dynamic.locations`）；插件声明里出现地点表即拒绝 |
 | 移动只走核心 | 插件平台不构造 `GameState`；核心缺入口时 `map_unavailable` 且状态不变 |
 | 人物插件保持兼容 | `plugins/` 下阿岚与 official-example 仍按原格式加载，`person` 语义不变 |
 

@@ -356,7 +356,7 @@ plugins/<plugin-id>/
 }
 ```
 
-不可移动时 `can_move_to = false` 并给出 `reason`：本局已结束、本年事件尚未结算、或已在此地。`blocked_reason` 非空时整块地图禁用，宿主只允许查看。
+不可移动时 `can_move_to = false` 并给出 `reason`，文案直接沿用核心：本局已结束（“本局已结束，不能移动。”）、当前事件未结算（“请先完成当前事件，再前往其他地点。”）、或已在该地（“你已经在此地。”）。`blocked_reason` 非空时整块地图禁用，宿主只允许查看。
 
 ### 13.4 移动请求与错误
 
@@ -370,17 +370,17 @@ plugins/<plugin-id>/
 }
 ```
 
-宿主校验后调用核心移动入口，核心返回新快照；插件不参与状态提交。失败码（`MapMoveError.code`）：
+宿主校验后调用核心移动入口 `move_player(state, target_location_id, *, expected_version) -> MapMoveResult`（PR39），平台只取其中的 `state` 再重新投影面板；插件不参与状态提交。失败码（`MapMoveError.code`）：
 
 | code | 含义 |
 | --- | --- |
 | `stale_version` | `expected_version` 不是当前版本，重新打开地图。 |
-| `turn_pending` | 本年事件尚未结算，不能移动。 |
-| `game_ended` | 本局已结束。 |
+| `turn_pending` | 请先完成当前事件，再前往其他地点。 |
+| `game_ended` | 本局已结束，不能移动。 |
 | `invalid_action` | 面板没有这个移动按钮。 |
 | `invalid_target` | 目标不是已登记地点。 |
-| `already_there` | 已在该地点。 |
-| `map_unavailable` | 核心移动入口尚未接入（等待 PR39），状态不变。 |
+| `already_there` | 你已经在此地。 |
+| `map_unavailable` | 核心还没有 `move_player`（PR39 未合并），状态不变。 |
 | `move_failed` | 核心拒绝或返回的快照不符合契约（版本 +1、年份回合不变、位置到达）。 |
 
 面板查询失败沿用人物面板的 `PluginPanelError`：`plugin_unavailable`（含 `not_enabled` / `missing` / `incompatible`）、`invalid_panel`。
