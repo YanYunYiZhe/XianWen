@@ -392,6 +392,19 @@ def test_game_page_has_top_nav(client: TestClient) -> None:
     assert "设置" in page
 
 
+def test_start_page_forces_save_write(client: TestClient) -> None:
+    page = client.post("/game/start").text
+
+    assert 'data-force-write="1"' in page
+
+
+def test_resume_page_keeps_save_write_guard(client: TestClient) -> None:
+    page = client.post("/game/start").text
+    resumed = client.post("/game/resume", data={"save": _hidden(page, "save")}).text
+
+    assert 'data-force-write="1"' not in resumed
+
+
 def test_game_page_shows_seen_sections(client: TestClient) -> None:
     page = client.post("/game/start").text
 

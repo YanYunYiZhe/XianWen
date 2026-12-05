@@ -119,5 +119,5 @@
 
 {% block extra %}
 {% include "_chronicle.html" %}
-<textarea id="save-data" hidden>{{ save_json }}</textarea>
+<textarea id="save-data" hidden{% if fresh_game %} data-force-write="1"{% endif %}>{{ save_json }}</textarea>
 {% endblock %}

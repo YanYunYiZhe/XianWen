@@ -54,11 +54,16 @@ function saveVersion(raw) {
 document.addEventListener("DOMContentLoaded", () => {
   const holder = document.getElementById("save-data");
   if (holder) {
-    // 旧页面（如刷新前的面板）可能带着更早的存档，不能覆盖浏览器里的新进度。
+    // 旧页面（如刷新前的面板）可能带着更早的存档，不能覆盖浏览器里的新进度；
+    // 开新局是例外：必须用新存档替换旧档。
     const stored = readSave();
     const incoming = saveVersion(holder.value);
     const current = stored ? saveVersion(stored) : null;
-    if (current === null || (incoming !== null && incoming >= current)) {
+    if (
+      holder.dataset.forceWrite === "1" ||
+      current === null ||
+      (incoming !== null && incoming >= current)
+    ) {
       writeSave(holder.value);
     }
   }

@@ -113,7 +113,7 @@ async def start_game(request: Request) -> HTMLResponse:
     state = start_web_game()
     seeds = collect_turn_seeds(state, plugins)
     state = await run_in_threadpool(prepare_web_turn, state, seeds)
-    return _render_turn(request, state, plugins)
+    return _render_turn(request, state, plugins, fresh=True)
 
 
 @router.post("/game/choice", response_class=HTMLResponse)
@@ -429,8 +429,12 @@ def _render_turn(
     *,
     error: str | None = None,
     status_code: int = 200,
+    fresh: bool = False,
 ) -> HTMLResponse:
-    """渲染当前锁定回合；save_json 是唯一随页面流转的状态载体。"""
+    """渲染当前锁定回合；save_json 是唯一随页面流转的状态载体。
+
+    fresh 表示刚刚开新局：浏览器里的旧存档必须被这次更低的版本号覆盖。
+    """
     pending = state.pending
     if pending is None:
         return _render_broken_save(request)
@@ -448,6 +452,7 @@ def _render_turn(
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "plugin_entries": visible_entries(registry, plugins, state),
             "error": error,
+            "fresh_game": fresh,
         },
         status_code=status_code,
     )
