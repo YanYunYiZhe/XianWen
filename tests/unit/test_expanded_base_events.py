@@ -125,3 +125,35 @@ def test_silt_event_closes_after_ninth_year():
     seed = next(seed for seed in BASE_SEEDS if seed.id == "base.tide_silt")
     assert is_seed_eligible(_state(9, 0, "base.village"), seed)
     assert not is_seed_eligible(_state(10, 0, "base.village"), seed)
+
+
+@pytest.mark.parametrize(
+    "seed_id,year,location,choice_id",
+    [
+        ("base.village_rope", 2, "base.village", "pull_by_force"),
+        ("base.realm_stone_echo", 5, "base.secret_realm", "reach_into_the_crack"),
+        ("base.tide_silt", 4, "base.village", "grasp_the_residue"),
+    ],
+)
+def test_zero_cultivation_risk_text_matches_actual_floor(
+    seed_id, year, location, choice_id
+):
+    seed = next(seed for seed in BASE_SEEDS if seed.id == seed_id)
+    choice = next(choice for choice in seed.choices if choice.id == choice_id)
+    state = _state(year, 0, location)
+    prepared = prepare_turn(state, make_turn_rng(state), seeds=(seed,))
+    result = submit_choice(
+        prepared, seed_id, choice_id, prepared.pending.prepared_version, seeds=(seed,)
+    )
+    assert result.state.player.cultivation == 0
+    assert (
+        sum(
+            effect.amount or 0
+            for effect in result.state.chronicle[-1].applied_effects
+            if effect.effect_type == "cultivation_delta"
+        )
+        == 0
+    )
+    assert "-1" not in result.result_text
+    assert "-1" not in choice.result_hint
+    assert load_save(dump_save(result.state)) == result.state

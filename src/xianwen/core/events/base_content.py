@@ -708,9 +708,9 @@ VILLAGE_ROPE = SeedEvent(
         SeedChoice(
             id="pull_by_force",
             fallback_label="抢着猛拉，尽快换完",
-            result_hint="蛮力扰乱气息，修为 -1",
+            result_hint="蛮力扰乱气息，修为损耗按实际结算",
             fallback_result_text=(
-                "你猛然发力，断股勒进掌心，气息也被带乱，只好停手调息。修为 -1。"
+                "你猛然发力，断股勒进掌心，气息也被带乱，只好停手调息。"
             ),
             effects=_cultivation_delta(-1),
         ),
@@ -760,7 +760,7 @@ BREATHING_REFINEMENT = SeedEvent(
             fallback_label="强催气息，多走一周",
             result_hint="强催打乱气息，修为 -1",
             fallback_result_text=(
-                "你把气息推得太急，旧日的滞涩反倒更重，只得退回基础调息。修为 -1。"
+                "你把气息推得太急，旧日的滞涩反倒更重，只得退回基础调息。"
             ),
             effects=_cultivation_delta(-1),
         ),
@@ -809,9 +809,9 @@ REALM_STONE_ECHO = SeedEvent(
         SeedChoice(
             id="reach_into_the_crack",
             fallback_label="踩向湿滑尽头，追查声源",
-            result_hint="滑倒耗损气息，修为 -1",
+            result_hint="滑倒耗损气息，修为损耗按实际结算",
             fallback_result_text=(
-                "你脚下一滑，抓住石棱才退回浅台，追声的气力耗在了惊慌里。修为 -1。"
+                "你脚下一滑，抓住石棱才退回浅台，追声的气力耗在了惊慌里。"
             ),
             effects=_cultivation_delta(-1),
         ),
@@ -863,9 +863,9 @@ TIDE_SILT = SeedEvent(
         SeedChoice(
             id="grasp_the_residue",
             fallback_label="强吸泥沙里的残息",
-            result_hint="残息混浊，修为 -1",
+            result_hint="残息混浊，修为损耗按实际结算",
             fallback_result_text=(
-                "残息混着湿冷直冲胸口，你连忙散功，反倒损耗了原本的积累。修为 -1。"
+                "残息混着湿冷直冲胸口，你连忙散功，反倒损耗了原本的积累。"
             ),
             effects=_cultivation_delta(-1),
         ),
