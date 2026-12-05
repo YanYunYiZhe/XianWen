@@ -63,6 +63,13 @@ document.addEventListener("DOMContentLoaded", () => {
       form.dataset.submitting = "1";
       form.classList.add("is-submitting");
       form.setAttribute("aria-busy", "true");
+      if (["/game/next", "/game/start", "/game/resume"].includes(new URL(form.action).pathname)) {
+        const button = event.submitter || form.querySelector('button[type="submit"]');
+        if (button) {
+          button.textContent = "正在铺展下一段经历，请稍候……";
+          button.setAttribute("aria-disabled", "true");
+        }
+      }
       const prompt = form.querySelector(".prompt");
       if (prompt) {
         prompt.textContent = "正在推演……";

@@ -39,6 +39,7 @@
     <article class="scene-card">
       <p class="tag">本年结算</p>
       <p class="scene-text">{{ result_text }}</p>
+      <p class="summary">本年修为：{% if cultivation_change > 0 %}+{% endif %}{{ cultivation_change }} · 当前修为 {{ state.player.cultivation }}</p>
       <p class="muted">这段经历已收入事件簿。</p>
     </article>
     <form method="post" action="/game/next">
