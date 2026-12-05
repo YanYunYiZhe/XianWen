@@ -1,0 +1,5 @@
+[plugin]
+id = "map-example"
+name = "云州舆图"
+version = "0.1.0"
+api_version = "2"
