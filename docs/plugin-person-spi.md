@@ -4,7 +4,7 @@ B1 评审修订稿，供 A 确认核心提交边界、C 编写人物插件、D �
 
 [阿岚 JSON 样例](examples/alan-plugin-spi.json) 包含声明、面板、行动请求、响应业务字段及存档片段。D 可以用 `ui` 与 `panel_before` 渲染首屏。`talk_success` 用于面板和表单的测试，完整 HTTP 响应另含 Web 生成的 `save` 字段。`annual_form_after_talk.expected_version` 演示 D 应替换的年度表单版本，`http_status_examples` 给出常见示例响应的 HTTP 状态。
 
-样例目前仍是 C1 形态（`0.1.0` / `state_schema = 1`，只含 `affinity`、`talked_year` 与 `talk` 一个行动）。C2 的四字段、`quest_status` / `location_name` 面板字段以及 `accept_quest` / `deliver_herb` 两个行动以第 1 节和实际插件 `plugins/alan-example/` 为准；该 JSON 被 `tests/unit/test_person_plugin.py` 当回归夹具使用，同步改写需要连带改夹具里的清单版本，等 B 确认后一起更新。
+样例已同步到 `0.2.0` / `state_schema = 2`：`people` 与 `ui` 取自 `plugins/alan-example/` 的实际声明，`panel_before` 与 `talk_success.view` 由当前代码投影生成，`save_fragment` 的四个任务字段与 `talk_success.view` 描述同一份状态。样例里的 `event_gates` 留空（只保留 `meet` 事件），关系事件门控的完整写法见 `plugins/alan-example/content/people.json`。该 JSON 同时是 `tests/unit/test_person_plugin.py` 与 `tests/integration/test_web_panel.py` 的回归夹具。
 
 ## 1. 插件作者提供的文件
 
