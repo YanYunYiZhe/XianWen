@@ -233,9 +233,9 @@ def test_accept_quest_needs_affinity_and_is_single_use():
     state = execute_person_action(registry, state, _request(state, "talk")).state
     accepted = execute_person_action(registry, state, _request(state, "accept_quest"))
     state = accepted.state
-    assert accepted.view["characters"][0]["quest_status"] == "accepted"
+    assert accepted.view["characters"][0]["quest_status"] == "已接下"
     fields = stored_person_state(state, PLUGIN_ID)
-    assert fields[f"{PERSON_ID}.quest_status"] == "accepted"
+    assert fields[f"{PERSON_ID}.quest_status"] == "已接下"
     assert fields[f"{PERSON_ID}.quest_accepted_year"] == state.world.core.year
 
     with pytest.raises(PluginActionError) as again:
@@ -266,9 +266,10 @@ def test_deliver_herb_gates_year_and_pays_reward_once():
     assert state.player.cultivation == cultivation_before + 2
     assert state.chronicle[-1].applied_effects[0].amount == 2
     fields = stored_person_state(state, PLUGIN_ID)
-    assert fields[f"{PERSON_ID}.quest_status"] == "done"
+    assert fields[f"{PERSON_ID}.quest_status"] == "已完成"
     assert fields[f"{PERSON_ID}.reward_claimed"] is True
-    assert fields[f"{PERSON_ID}.affinity"] == 4
+    # 交付本身不加好感（increment_int 无 clamp，满 5 再 +1 会让插件判不兼容）
+    assert fields[f"{PERSON_ID}.affinity"] == 3
     assert fields[f"{PERSON_ID}.delivered_year"] == state.world.core.year
     # 年度待选事件不被人物行动替换
     assert state.pending is not None
@@ -296,6 +297,11 @@ def test_trust_bond_event_opens_only_after_delivery():
     state = execute_person_action(
         registry, state, _request(state, "deliver_herb")
     ).state
+    # 交付后好感仍为 3（只谈过一次），门控要求 ≥ 4，还差一次交谈
+    assert QUEST_EVENT_ID not in available_ids(state)
+
+    state = _advance_years(state, 1)
+    state = execute_person_action(registry, state, _request(state, "talk")).state
     ids = available_ids(state)
     assert QUEST_EVENT_ID in ids
     assert "alan-example.herb_talk" in ids
@@ -328,5 +334,5 @@ def test_quest_progress_survives_save_reload():
     )
     assert restored == state
     view = read_person_panel(registry, restored, PLUGIN_ID, PANEL_ID)
-    assert view["characters"][0]["quest_status"] == "done"
+    assert view["characters"][0]["quest_status"] == "已完成"
     assert view["characters"][0]["actions"]["deliver_herb"]["enabled"] is False

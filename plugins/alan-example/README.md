@@ -41,11 +41,14 @@ Web 侧可用 `XIANWEN_PLUGIN_ROOT=plugins` 启动后，在顶栏「人物系统
 
 | 环节 | 行动 / 事件 | 条件 | 效果 |
 | --- | --- | --- | --- |
-| 接委托 | `accept_quest` | 在青石村口、好感 ≥ 3、`quest_status == none` | `quest_status=accepted`，记录 `quest_accepted_year` |
-| 交药篓 | `deliver_herb` | 在青石村口、`quest_status == accepted`、`year_gte 4`、`reward_claimed == false` | `quest_status=done`、好感 +1、`reward_claimed=true`、修为 +2（一次性） |
-| 关系事件 | `alan-example.trust_bond` | 门控：`quest_status == done` 且好感 ≥ 4 | 两选项，`accept_teaching` 修为 +2 / `decline` 0 |
+| 接委托 | `accept_quest` | 在青石村口、好感 ≥ 3、`quest_status == 未接下` | `quest_status=accepted`，记录 `quest_accepted_year` |
+| 交药篓 | `deliver_herb` | 在青石村口、`reward_claimed == false`、`quest_status == 已接下`、`year_gte 4` | `quest_status=已完成`、`reward_claimed=true`、修为 +2（一次性） |
+| 关系事件 | `alan-example.trust_bond` | 门控：`quest_status == 已完成` 且好感 ≥ 4 | 两选项，`accept_teaching` 修为 +2 / `decline` 0 |
 
-新增私有字段：`quest_status`(str)、`quest_accepted_year`(int)、`delivered_year`(int)、`reward_claimed`(bool)。
+好感只由 `talk` 增长（它带 `affinity < 5` 守卫，天然不会溢出）；任务行动**不加好感**——
+`increment_int` 没有 clamp，好感满 5 再 +1 会让 `_progress_compatible` 判插件不兼容、入口消失。
+
+新增私有字段：`quest_status`(str，取值 未接下 / 已接下 / 已完成)、`quest_accepted_year`(int)、`delivered_year`(int)、`reward_claimed`(bool)。
 因字段集变化，`plugin_version` 升到 `0.2.0`、`state_schema` 升到 `2`：旧存档（schema 1）会按
 `web/plugins.py::_compatible` 判为不兼容，该插件在旧档里跳过注册、基础游戏照常继续（设计如此，不做静默迁移）。
 
