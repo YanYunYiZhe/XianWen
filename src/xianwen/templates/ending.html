@@ -10,6 +10,9 @@
   <p class="summary">十年已尽 · 山河留痕</p>
   <h2>{{ ending_title }}</h2>
   <p class="ending-text">{{ ending_text }}</p>
+  {% for memory in journey_memories %}
+  <p>{{ memory }}</p>
+  {% endfor %}
   <p class="summary">
     第 {{ state.world.core.year }} 年 ｜ 修为 {{ state.player.cultivation }}
   </p>

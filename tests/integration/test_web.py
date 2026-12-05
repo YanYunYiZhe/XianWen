@@ -431,3 +431,38 @@ def test_resume_does_not_refill_empty_plugin_list(
     assert resumed.status_code == 200
     payload = json.loads(_hidden(resumed.text, "save"))
     assert payload["plugin_state"] == {}
+
+
+def test_result_displays_actual_cultivation_change(client: TestClient) -> None:
+    state = _start_state()
+    assert state.pending is not None
+    pending = state.pending
+    expected = (
+        submit_choice(
+            state,
+            pending.seed_id,
+            pending.choices[0].choice_id,
+            pending.prepared_version,
+        ).state.player.cultivation
+        - state.player.cultivation
+    )
+    response = client.post(
+        "/game/choice",
+        data={
+            "save": dump_save(state),
+            "event_id": pending.seed_id,
+            "choice_id": pending.choices[0].choice_id,
+            "expected_version": pending.prepared_version,
+        },
+    )
+    assert response.status_code == 200
+    shown = f"+{expected}" if expected > 0 else str(expected)
+    assert f"本年修为：{shown}" in response.text
+
+
+def test_ending_memories_do_not_invent_rewards() -> None:
+    from xianwen.web.routes import _journey_memories
+
+    assert not any(
+        "奖励" in text or "亲历" in text for text in _journey_memories(start_new_game())
+    )

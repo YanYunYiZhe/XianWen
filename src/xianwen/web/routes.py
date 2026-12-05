@@ -452,6 +452,15 @@ def _render_result(
             "location_name": _location_name(state),
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "plugin_entries": visible_entries(registry, plugins, state),
+            "cultivation_change": sum(
+                effect.amount or 0
+                for entry in state.chronicle
+                if entry.event_id == result.event_id
+                and entry.choice_id == result.choice_id
+                and entry.turn == state.world.core.turn - 1
+                for effect in entry.applied_effects
+                if effect.effect_type == "cultivation_delta"
+            ),
             "result_text": result.result_text,
             "event_id": result.event_id,
             "choice_id": result.choice_id,
@@ -472,6 +481,7 @@ def _render_ending(request: Request, state: GameState) -> HTMLResponse:
             "state": state,
             "ending_title": title,
             "ending_text": text,
+            "journey_memories": _journey_memories(state),
         },
     )
 
@@ -504,3 +514,27 @@ def _location_name(state: GameState) -> str:
         (item.name for item in state.world.dynamic.locations if item.id == location_id),
         _LOCATION_NAMES.get(location_id, location_id),
     )
+
+
+def _journey_memories(state: GameState) -> list[str]:
+    """从实际事件簿生成结局回顾，不推断未发生的成就。"""
+    memories = []
+    locations = {entry.location_id for entry in state.chronicle if entry.location_id}
+    if len(locations) > 1:
+        memories.append(f"这十年，你在 {len(locations)} 处地方留下了足迹。")
+    else:
+        memories.append("这十年的际遇，已一笔笔留在你的事件簿中。")
+    rewards = sum(
+        effect.amount or 0
+        for entry in state.chronicle
+        if entry.event_id.startswith("plugin-action.")
+        for effect in entry.applied_effects
+        if effect.effect_type == "cultivation_delta"
+    )
+    if rewards:
+        memories.append(f"旅途中的奖励，为你积累了 {rewards} 点修为。")
+    tides = sum(entry.event_id.startswith("base.tide.") for entry in state.chronicle)
+    if tides:
+        memories.append(f"你曾亲历 {tides} 次灵潮际遇，山中的变迁也成为你的记忆。")
+    memories.append(f"十年终了，修为定格在 {state.player.cultivation}。")
+    return memories
