@@ -14,6 +14,7 @@ from xianwen.core.events.base_content import (
     TIDE_WORLDLINE_ID,
     TIDE_YEARS,
 )
+from xianwen.core.events.context import build_world_context
 from xianwen.core.events.endings import GameEndedError
 from xianwen.core.events.foreshadow import (
     build_prepare_candidates,
@@ -33,7 +34,7 @@ from xianwen.core.events.selection import (
     RandomSource,
     is_seed_eligible,
 )
-from xianwen.core.events.turn_generator import TurnGenerator
+from xianwen.core.events.turn_generator import TurnGenerator, WorldContextReceiver
 from xianwen.core.generation.commit import commit_generated_content
 from xianwen.core.generation.models import (
     ContentGenerationPolicy,
@@ -79,6 +80,11 @@ def prepare_turn(
         due_ids = tuple(record.id for record in due)
         payoff_seed_id = select_payoff_seed(state, pool, due).id
     candidates = _candidates_for_year(state, pool, rng)
+    if isinstance(generator, WorldContextReceiver):
+        try:
+            generator.set_world_context(build_world_context(state, candidates))
+        except Exception:
+            generator = None
     rendered = _render_narrative(generator, candidates)
     world = state.world
     if generator is not None:
