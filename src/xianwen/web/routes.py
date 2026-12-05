@@ -250,6 +250,8 @@ def show_panel(
                 state, effective_plugins(registry, loaded.plugins, state)
             ),
             "location_name": _location_name(state),
+            "seen_locations": _seen_locations(state),
+            "seen_characters": _seen_characters(state, registry),
             "plugin_entries": visible_entries(registry, loaded.plugins, state),
             "panel_error": None,
         },
@@ -404,6 +406,8 @@ def _render_panel_error(
             "view": None,
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "location_name": _location_name(state),
+            "seen_locations": _seen_locations(state),
+            "seen_characters": _seen_characters(state, registry),
             "plugin_entries": visible_entries(registry, plugins, state),
             "panel_error": str(exc),
             "panel_reason": reason,
@@ -433,6 +437,8 @@ def _render_turn(
             "pending": pending,
             "model_status": describe_model_session(state),
             "location_name": _location_name(state),
+            "seen_locations": _seen_locations(state),
+            "seen_characters": _seen_characters(state, registry),
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "plugin_entries": visible_entries(registry, plugins, state),
             "error": error,
@@ -459,6 +465,8 @@ def _render_result(
         {
             "state": state,
             "location_name": _location_name(state),
+            "seen_locations": _seen_locations(state),
+            "seen_characters": _seen_characters(state, registry),
             "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
             "plugin_entries": visible_entries(registry, plugins, state),
             "cultivation_change": cultivation_change,
@@ -539,3 +547,45 @@ def _journey_memories(state: GameState) -> list[str]:
         memories.append(f"你曾亲历 {tides} 次灵潮际遇，山中的变迁也成为你的记忆。")
     memories.append(f"十年终了，修为定格在 {state.player.cultivation}。")
     return memories
+
+
+def _seen_locations(state: GameState) -> tuple[str, ...]:
+    """已到地点：事件簿记录过的地点加当前所在地，按首次到访顺序。"""
+    ids: list[str] = []
+    for entry in state.chronicle:
+        if entry.location_id and entry.location_id not in ids:
+            ids.append(entry.location_id)
+    current = state.player.location_id
+    if current and current not in ids:
+        ids.append(current)
+    names = {item.id: item.name for item in state.world.dynamic.locations}
+    return tuple(
+        names.get(location_id, _LOCATION_NAMES.get(location_id, location_id))
+        for location_id in ids
+    )
+
+
+def _seen_characters(state: GameState, registry: SeedPluginRegistry) -> tuple[str, ...]:
+    """已见人物：事件簿出场人物加核心已登记人物，名称优先取核心与插件声明。"""
+    ids: list[str] = []
+    for entry in state.chronicle:
+        for character_id in entry.involved_character_ids:
+            if character_id not in ids:
+                ids.append(character_id)
+    for character in state.world.dynamic.characters:
+        if character.id not in ids:
+            ids.append(character.id)
+    names = {
+        character.id: character.name for character in state.world.dynamic.characters
+    }
+    interacted = {
+        record.key.rpartition(".")[0] for record in state.world.dynamic.plugin_states
+    }
+    for plugin in registry.plugins:
+        if plugin.person is None:
+            continue
+        for person in plugin.person.people.characters:
+            names.setdefault(person.id, person.name)
+            if person.id in interacted and person.id not in ids:
+                ids.append(person.id)
+    return tuple(names.get(character_id, character_id) for character_id in ids)

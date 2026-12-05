@@ -52,6 +52,31 @@ def test_game_page_has_single_person_panel_entry(client: TestClient) -> None:
     assert page.count('action="/game/panel"') == 1
 
 
+def test_seen_characters_include_plugin_after_talk(client: TestClient) -> None:
+    page = _start(client, "alan-example")
+
+    action = client.post(
+        "/game/plugins/actions",
+        json={
+            "save": _hidden(page),
+            "request": {
+                "plugin_id": "alan-example",
+                "panel_id": "people",
+                "action_id": "talk",
+                "target_id": "alan-example.alan",
+                "expected_version": 1,
+            },
+        },
+    )
+    assert action.status_code == 200
+
+    resumed = client.post("/game/resume", data={"save": action.json()["save"]})
+
+    assert resumed.status_code == 200
+    assert "已见人物" in resumed.text
+    assert "阿岚" in resumed.text
+
+
 def test_start_page_lists_installed_plugins(client: TestClient) -> None:
     page = client.get("/").text
 
