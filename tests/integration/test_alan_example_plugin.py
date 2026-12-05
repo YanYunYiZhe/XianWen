@@ -16,12 +16,23 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from xianwen.core import advance_world, make_turn_rng, prepare_turn
 from xianwen.core.events.selection import is_seed_eligible
 from xianwen.core.events.start import start_new_game
 from xianwen.core.state.world_state import PluginStateRecord
 from xianwen.main import app
-from xianwen.plugins import list_plugin_ui, load_seed_plugins, read_person_panel
+from xianwen.plugins import (
+    PersonActionRequest,
+    PluginActionError,
+    collect_plugin_seeds,
+    execute_person_action,
+    list_plugin_ui,
+    load_seed_plugins,
+    read_person_panel,
+)
+from xianwen.plugins.person_panel import stored_person_state
 from xianwen.web.plugins import PLUGIN_ROOT_ENV
+from xianwen.web.save import PluginMeta, dump_save, load_save
 
 PLUGINS_ROOT = Path(__file__).resolve().parents[2] / "plugins"
 PLUGIN_ID = "alan-example"
@@ -46,7 +57,7 @@ def test_plugin_loads_with_person_declaration(registry):
     assert plugin.person is not None
     ui = plugin.person.ui
     assert ui.plugin_id == PLUGIN_ID
-    assert ui.plugin_version == "0.1.0"
+    assert ui.plugin_version == "0.2.0"
     assert ui.api_version == "2"
 
     assert ui.entry.slot == "game.navigation"
@@ -63,7 +74,7 @@ def test_plugin_loads_with_person_declaration(registry):
     meter = next(f for f in panel.fields if f.key == "affinity")
     assert meter.kind == "meter"
     assert meter.max == 5
-    assert {b.id for b in panel.actions} == {"talk"}
+    assert {b.id for b in panel.actions} == {"talk", "accept_quest", "deliver_herb"}
 
     people = plugin.person.people
     assert len(people.characters) == 1
@@ -178,3 +189,144 @@ def test_web_panel_renders_alan_plugin(monkeypatch, registry):
     assert "青石村口的采药人" in response.text
     assert "2 / 5" in response.text
     assert "交谈" in response.text
+
+
+# ---------------------------------------------------------------------------
+# C2 任务链：接委托 → 交付（一次性奖励）→ 关系事件门控 → 存档往返
+# ---------------------------------------------------------------------------
+
+PERSON_ID = "alan-example.alan"
+QUEST_EVENT_ID = "alan-example.trust_bond"
+
+
+def _quest_registry():
+    reg = load_seed_plugins(PLUGINS_ROOT, enabled=frozenset({PLUGIN_ID}))
+    assert not [e for e in reg.errors if e.plugin_id == PLUGIN_ID]
+    return reg
+
+
+def _request(state, action: str) -> PersonActionRequest:
+    return PersonActionRequest(
+        plugin_id=PLUGIN_ID,
+        panel_id=PANEL_ID,
+        action_id=action,
+        target_id=PERSON_ID,
+        expected_version=state.world.core.state_version,
+    )
+
+
+def _advance_years(state, years: int):
+    for _ in range(years):
+        state = replace(state, world=advance_world(state.world))
+    return state
+
+
+def test_accept_quest_needs_affinity_and_is_single_use():
+    registry = _quest_registry()
+    state = start_new_game()
+
+    with pytest.raises(PluginActionError) as low:
+        execute_person_action(registry, state, _request(state, "accept_quest"))
+    assert low.value.code == "condition_not_met"
+    assert "好感" in str(low.value)
+
+    state = execute_person_action(registry, state, _request(state, "talk")).state
+    accepted = execute_person_action(registry, state, _request(state, "accept_quest"))
+    state = accepted.state
+    assert accepted.view["characters"][0]["quest_status"] == "accepted"
+    fields = stored_person_state(state, PLUGIN_ID)
+    assert fields[f"{PERSON_ID}.quest_status"] == "accepted"
+    assert fields[f"{PERSON_ID}.quest_accepted_year"] == state.world.core.year
+
+    with pytest.raises(PluginActionError) as again:
+        execute_person_action(registry, state, _request(state, "accept_quest"))
+    assert again.value.code == "condition_not_met"
+
+
+def test_deliver_herb_gates_year_and_pays_reward_once():
+    registry = _quest_registry()
+    state = start_new_game()
+    state = execute_person_action(registry, state, _request(state, "talk")).state
+    state = execute_person_action(
+        registry, state, _request(state, "accept_quest")
+    ).state
+
+    with pytest.raises(PluginActionError) as early:
+        execute_person_action(registry, state, _request(state, "deliver_herb"))
+    assert early.value.code == "condition_not_met"
+    assert "紫芝" in str(early.value)
+
+    state = _advance_years(state, 3)
+    state = prepare_turn(state, make_turn_rng(state))
+    assert state.pending is not None
+    cultivation_before = state.player.cultivation
+    delivered = execute_person_action(registry, state, _request(state, "deliver_herb"))
+    state = delivered.state
+
+    assert state.player.cultivation == cultivation_before + 2
+    assert state.chronicle[-1].applied_effects[0].amount == 2
+    fields = stored_person_state(state, PLUGIN_ID)
+    assert fields[f"{PERSON_ID}.quest_status"] == "done"
+    assert fields[f"{PERSON_ID}.reward_claimed"] is True
+    assert fields[f"{PERSON_ID}.affinity"] == 4
+    assert fields[f"{PERSON_ID}.delivered_year"] == state.world.core.year
+    # 年度待选事件不被人物行动替换
+    assert state.pending is not None
+
+    with pytest.raises(PluginActionError) as dup:
+        execute_person_action(registry, state, _request(state, "deliver_herb"))
+    assert dup.value.code == "condition_not_met"
+    assert state.player.cultivation == cultivation_before + 2
+
+
+def test_trust_bond_event_opens_only_after_delivery():
+    registry = _quest_registry()
+    state = start_new_game()
+    state = execute_person_action(registry, state, _request(state, "talk")).state
+    state = execute_person_action(
+        registry, state, _request(state, "accept_quest")
+    ).state
+
+    def available_ids(state):
+        return [seed.id for seed in collect_plugin_seeds(registry, state)]
+
+    assert QUEST_EVENT_ID not in available_ids(state)
+
+    state = _advance_years(state, 3)
+    state = execute_person_action(
+        registry, state, _request(state, "deliver_herb")
+    ).state
+    ids = available_ids(state)
+    assert QUEST_EVENT_ID in ids
+    assert "alan-example.herb_talk" in ids
+
+    seeds = collect_plugin_seeds(registry, state)
+    prepared = prepare_turn(state, make_turn_rng(state), seeds)
+    assert prepared.pending is not None
+    assert prepared.pending.seed_id == QUEST_EVENT_ID
+    assert [choice.display_text for choice in prepared.pending.choices] == [
+        "接过心得细看",
+        "把心得还给她",
+    ]
+
+
+def test_quest_progress_survives_save_reload():
+    registry = _quest_registry()
+    state = start_new_game()
+    state = execute_person_action(registry, state, _request(state, "talk")).state
+    state = execute_person_action(
+        registry, state, _request(state, "accept_quest")
+    ).state
+    state = _advance_years(state, 3)
+    state = execute_person_action(
+        registry, state, _request(state, "deliver_herb")
+    ).state
+
+    plugin = _plugin(registry)
+    restored = load_save(
+        dump_save(state, {PLUGIN_ID: PluginMeta(plugin.version, "2", 2)})
+    )
+    assert restored == state
+    view = read_person_panel(registry, restored, PLUGIN_ID, PANEL_ID)
+    assert view["characters"][0]["quest_status"] == "done"
+    assert view["characters"][0]["actions"]["deliver_herb"]["enabled"] is False

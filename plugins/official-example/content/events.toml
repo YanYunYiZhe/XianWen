@@ -1,6 +1,6 @@
 [[events]]
 id = "official-example.meet_traveler"
-fallback_scene_text = "青石村外，老槐树下有一位披蓑衣的旅人正在歇脚。村外山道通往后山，竹篮里飘出淡淡的草药香。"
+fallback_scene_text = "老槐树下坐着个披蓑衣的旅人，正把湿了边的草鞋脱下来晾。竹篮搁在脚边，几味草药的苦气混着雨腥味散开。"
 category = "social"
 weight = 2
 tags = ["traveler"]
@@ -8,13 +8,13 @@ location_ids = ["base.village"]
 
 [[events.choices]]
 id = "talk"
-fallback_label = "上前与旅人攀谈几句"
-fallback_result_text = "旅人笑了笑，与你论了几句吐纳之道，你只觉灵台清朗，修为隐隐有所增长。"
-result_hint = "旅人愿意多聊几句，你从吐纳法中有所得。"
+fallback_label = "蹲下问他从哪来"
+fallback_result_text = "他说山那头的吐纳法子跟村里教的差着半拍，让你试着换口气。你依着调了一遍，胸口那处闷着的，松了些。"
+result_hint = "他愿意多讲几句，你换了个呼吸的法子。"
 effect = { cultivation_delta = 1 }
 
 [[events.choices]]
 id = "leave"
-fallback_label = "默默绕开，继续赶路"
-fallback_result_text = "你没有打扰旅人，沿着石板路继续往前走，今日修为一无所增。"
+fallback_label = "绕过去，不问"
+fallback_result_text = "你把路让开，从槐树背后绕过去。身后传来他拧草鞋的水声，渐渐听不见了。"
 effect = { cultivation_delta = 0 }
