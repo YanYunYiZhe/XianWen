@@ -6,7 +6,7 @@
 - 最终检查通过：pytest 391 passed、mypy 63 文件、Ruff lint/格式、uv build 均退出码 0。
 
 ## 下一步
-- 完成全量检查、推送 PR48 更新，并从 Draft 转为 Ready。
+- PR48 更新已推送并转为 Ready，B/D 评审请求保留；等待远程 CI 和真人复核。
 - 请 B 主审，D/E 复核同步及旧档升级处理；真人审核与 CI 通过后再合并。
 - 真实 DeepSeek 试玩验证已有 ID 复用及互动承接。
 
