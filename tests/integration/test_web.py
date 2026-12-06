@@ -873,6 +873,45 @@ def test_model_key_counts_in_flight_request(
     assert status.tokens == 64
 
 
+def test_model_key_publishes_before_releasing_session_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """复制用量和发布新会话必须在同一个临界区，避免中间窗口漏计。"""
+    client_id = str(uuid4())
+    state = start_new_game(world_seed=23)
+    slot = (client_id, state.world.core.world_seed)
+    observed: list[object] = []
+
+    class ObservedLock:
+        def __init__(self) -> None:
+            self._lock = Lock()
+
+        def __enter__(self) -> "ObservedLock":
+            self._lock.acquire()
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            observed.append(model._sessions.get(slot))
+            self._lock.release()
+
+    old = DeepSeekTurnGenerator(model._client, "old-key")
+    old.calls = 3
+    old.tokens = 30
+    monkeypatch.setattr(
+        model,
+        "_sessions",
+        {slot: SimpleNamespace(generator=old, lock=ObservedLock())},
+    )
+    monkeypatch.setattr(model, "_key_set", {})
+
+    model.set_model_key(state, client_id, "new-key", {"calls": 5, "tokens": 20})
+
+    new_session = model._sessions[slot]
+    assert observed and observed[0] is new_session
+    assert new_session.generator.calls == 5
+    assert new_session.generator.tokens == 30
+
+
 def test_model_key_and_status_validate_request(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

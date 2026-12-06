@@ -93,23 +93,50 @@ def set_model_key(
 ) -> None:
     """为当前存档的槽建立或替换 Key，保留已计用量与存档基线。"""
     slot = (client_id, state.world.core.world_seed)
-    with _sessions_lock:
-        old = _sessions.get(slot)
-    calls = 0
-    tokens = 0
-    if old is not None:
+    while True:
+        with _sessions_lock:
+            old = _sessions.get(slot)
+        if old is None:
+            with _sessions_lock:
+                if _sessions.get(slot) is not None:
+                    continue
+                if len(_sessions) >= _MAX_SESSIONS:
+                    del _sessions[next(iter(_sessions))]
+                _sessions[slot] = _ModelSession(
+                    _new_generator(api_key, usage=usage),
+                    key_source="input",
+                )
+                _remember_key_locked(slot)
+            return
         with old.lock:
-            calls = old.generator.calls
-            tokens = old.generator.tokens
+            with _sessions_lock:
+                if _sessions.get(slot) is not old:
+                    continue
+                _sessions[slot] = _ModelSession(
+                    _new_generator(
+                        api_key,
+                        calls=old.generator.calls,
+                        tokens=old.generator.tokens,
+                        usage=usage,
+                    ),
+                    key_source="input",
+                )
+                _remember_key_locked(slot)
+            return
+
+
+def _new_generator(
+    api_key: str,
+    *,
+    calls: int = 0,
+    tokens: int = 0,
+    usage: Mapping[str, int] | None = None,
+) -> DeepSeekTurnGenerator:
     generator = DeepSeekTurnGenerator(_client, api_key)
     generator.calls = calls
     generator.tokens = tokens
     _apply_usage_baseline(generator, usage)
-    with _sessions_lock:
-        if slot not in _sessions and len(_sessions) >= _MAX_SESSIONS:
-            del _sessions[next(iter(_sessions))]
-        _sessions[slot] = _ModelSession(generator, key_source="input")
-        _remember_key_locked(slot)
+    return generator
 
 
 def prepare_web_turn(
