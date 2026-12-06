@@ -810,6 +810,37 @@ blockquote {
   color: #8c2f2f;
 }
 
+.key-field {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.key-field input,
+.key-form input {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.key-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.key-form input {
+  flex: 1 1 220px;
+}
+
 .plugin-choice {
   margin: 0 0 16px;
   padding: 10px 12px;
