@@ -12,6 +12,7 @@ from xianwen.core.events.base_content import (
     FORESHADOW_PAYOFF_ID,
 )
 from xianwen.core.events.chronicle_text import build_fallback_summary
+from xianwen.core.events.context import WorldNarrativeContext, build_world_context
 from xianwen.core.events.endings import (
     ENDING_INITIATED,
     ENDING_MUNDANE,
@@ -71,7 +72,7 @@ from xianwen.core.events.submit import (
     PendingTurnMismatchError,
     submit_choice,
 )
-from xianwen.core.events.turn_generator import TurnGenerator
+from xianwen.core.events.turn_generator import TurnGenerator, WorldContextReceiver
 from xianwen.core.generation.commit import (
     EmptyGeneratedContentError,
     GeneratedContentConflictError,
@@ -160,6 +161,9 @@ from xianwen.core.state.world_state import (
 )
 
 __all__ = [
+    "WorldNarrativeContext",
+    "WorldContextReceiver",
+    "build_world_context",
     # 第一阶段兼容接口
     "Choice",
     "ChoiceEffect",
