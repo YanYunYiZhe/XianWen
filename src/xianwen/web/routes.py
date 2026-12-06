@@ -236,7 +236,7 @@ def next_turn(
                 client_id=client,
                 usage=usage,
             )
-        state = prepare_web_turn(state, seeds, client)
+        state = prepare_web_turn(state, seeds, client, usage=loaded.usage)
         usage = usage_snapshot(state, client, loaded.usage)
     except GameEndedError:
         return _render_ending(request, state)

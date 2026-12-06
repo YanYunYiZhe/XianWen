@@ -85,8 +85,13 @@ def prepare_web_turn(
     state: GameState,
     seeds: Sequence[SeedEvent] | None = None,
     client_id: str = "",
+    usage: Mapping[str, int] | None = None,
 ) -> GameState:
-    """沿用当前局的预算；较旧的存档仍可用后备文本游玩。"""
+    """沿用当前局的预算；较旧的存档仍可用后备文本游玩。
+
+    发请求前先把存档用量并入会话计数，避免存档已达上限、进程内计数仍低时
+    继续发起模型请求。
+    """
     rng = make_turn_rng(state)
     if state.pending is not None:
         return prepare_turn(state, rng, seeds=seeds)
@@ -95,6 +100,7 @@ def prepare_web_turn(
     if session is None:
         return prepare_turn(state, rng, seeds=seeds)
     with session.lock:
+        _apply_usage_baseline(session.generator, usage)
         return prepare_turn(state, rng, seeds=seeds, generator=session.generator)
 
 
@@ -198,6 +204,20 @@ def _usage_int(stored: Mapping[str, int] | None, key: str) -> int:
         return 0
     value = stored.get(key, 0)
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _apply_usage_baseline(
+    generator: DeepSeekTurnGenerator, stored: Mapping[str, int] | None
+) -> None:
+    """把存档基线并入会话计数，确保预算判断发生在请求之前。"""
+    if not stored:
+        return
+    calls = _usage_int(stored, "calls")
+    tokens = _usage_int(stored, "tokens")
+    if calls > generator.calls:
+        generator.calls = calls
+    if tokens > generator.tokens:
+        generator.tokens = tokens
 
 
 def _remember_key_locked(slot: tuple[str, int]) -> None:

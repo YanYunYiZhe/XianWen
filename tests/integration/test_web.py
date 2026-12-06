@@ -10,12 +10,15 @@ import re
 import socket
 from dataclasses import asdict
 from pathlib import Path
+from threading import Lock
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from xianwen.ai.deepseek import DeepSeekTurnGenerator
 from xianwen.ai.mock import MockTurnGenerator
 from xianwen.core import (
     BASE_SEEDS,
@@ -727,3 +730,37 @@ def test_model_status_isolated_by_client_id(
     assert status["connected"] is False
     assert status["session_state"] == "expired"
     assert status["calls"] == 1
+
+
+def test_stored_usage_blocks_request_before_budget_check(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """存档用量已达上限时，进程内计数再低也不能发模型请求。"""
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(500)
+
+    state = start_new_game(world_seed=11)
+    save = dump_save(state, usage={"calls": 25, "tokens": 60_000})
+    with httpx.Client(transport=httpx.MockTransport(respond)) as generator_client:
+        generator = DeepSeekTurnGenerator(generator_client, "synthetic-key")
+        monkeypatch.setattr(
+            model,
+            "_sessions",
+            {
+                ("", state.world.core.world_seed): SimpleNamespace(
+                    generator=generator, lock=Lock()
+                )
+            },
+        )
+        response = client.post("/game/next", data={"save": save})
+
+    assert response.status_code == 200
+    assert requests == []
+    assert "叙事来源：后备文本" in response.text
+    assert json.loads(_hidden(response.text, "save"))["usage"] == {
+        "calls": 25,
+        "tokens": 60_000,
+    }
