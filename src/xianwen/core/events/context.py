@@ -58,7 +58,7 @@ class WorldNarrativeContext:
 def build_world_context(
     state: GameState, candidates: Sequence[SeedEvent]
 ) -> WorldNarrativeContext:
-    """最多 5 地点、5 人物、3 条历史；当前地点和最近经历优先。"""
+    """最多 5 地点、5 人物、3 条历史；当前地点和本回合候选优先。"""
     recent = state.chronicle[-3:]
     visited = {entry.location_id for entry in state.chronicle}
     visited.add(state.player.location_id)
@@ -70,18 +70,18 @@ def build_world_context(
     location_ids = dict.fromkeys(
         (
             state.player.location_id,
-            *(entry.location_id for entry in reversed(recent)),
             *(location for seed in candidates for location in seed.location_ids),
+            *(entry.location_id for entry in reversed(recent)),
         )
     )
     character_ids = dict.fromkeys(
         (
+            *(person for seed in candidates for person in seed.character_ids),
             *(
                 person
                 for entry in reversed(recent)
                 for person in entry.involved_character_ids
             ),
-            *(person for seed in candidates for person in seed.character_ids),
         )
     )
     locations_by_id = {item.id: item for item in state.world.dynamic.locations}

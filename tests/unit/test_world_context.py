@@ -75,7 +75,7 @@ def test_context_is_bounded_factual_read_only_and_excludes_private_data():
     assert context.locations[0].id == "base.village"
     assert context.locations[0].visited
     assert len(context.locations) == len(context.characters) == 5
-    assert context.characters[0].id == "base.person7"
+    assert context.characters[0].id == "base.person1"
     assert context.characters[0].encountered
     assert [entry.year for entry in context.recent_experiences] == [5, 6, 7]
     assert all(entry.choice_id == "decline" for entry in context.recent_experiences)
@@ -287,3 +287,37 @@ def test_context_is_consumed_once_and_not_reused_for_direct_calls():
         generator.generate_narrative((seed,))
     assert seen[0]["year"] == 1
     assert seen[1] is None
+
+
+def test_candidate_locations_take_priority_over_three_recent_experiences():
+    state = start_new_game()
+    state = replace(
+        state,
+        chronicle=tuple(_history(i) for i in range(1, 4)),
+        world=replace(
+            state.world,
+            dynamic=replace(
+                state.world.dynamic,
+                locations=(
+                    *state.world.dynamic.locations,
+                    *(
+                        LocationRecord(f"base.place{i}", f"地方{i}")
+                        for i in range(1, 7)
+                    ),
+                ),
+            ),
+        ),
+    )
+    seeds = (
+        replace(BASE_SEEDS[0], location_ids=("base.place4", "base.place5")),
+        replace(BASE_SEEDS[1], location_ids=("base.place5", "base.place6")),
+    )
+    context = build_world_context(state, seeds)
+    assert [p.id for p in context.locations] == [
+        state.player.location_id,
+        "base.place4",
+        "base.place5",
+        "base.place6",
+        "base.place3",
+    ]
+    assert not context.locations[1].visited
