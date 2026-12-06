@@ -77,7 +77,7 @@ def test_unknown_plugin_is_unavailable(client: TestClient) -> None:
     response = _open_panel(client, _start(client), "nobody", "people")
 
     assert response.status_code == 404
-    assert "本局的人物插件不可用" in response.text
+    assert "本局的插件不可用" in response.text
     assert "回到当前回合" in response.text
 
 

@@ -28,14 +28,18 @@ from xianwen.core import (
 )
 from xianwen.core.state.game_state import GameState
 from xianwen.plugins import (
+    MapMoveError,
+    MapMoveRequest,
     PersonActionRequest,
     PluginActionError,
     PluginPanelError,
+    PluginUI,
     SeedPluginRegistry,
+    execute_map_move,
     execute_person_action,
+    read_map_panel,
     read_person_panel,
 )
-from xianwen.plugins.people import PluginUI
 from xianwen.web.model import (
     describe_model_session,
     describe_model_status,
@@ -97,6 +101,17 @@ _ACTION_STATUS = {
     "condition_not_met": 409,
     "game_ended": 409,
     "action_failed": 503,
+}
+
+_MAP_ACTION_STATUS = {
+    "stale_version": 409,
+    "invalid_action": 404,
+    "invalid_target": 404,
+    "already_there": 409,
+    "turn_pending": 409,
+    "game_ended": 409,
+    "map_unavailable": 503,
+    "move_failed": 503,
 }
 
 
@@ -317,13 +332,36 @@ def show_panel(
     state = loaded.state
 
     registry = load_registry(enabled=loaded.plugins)
+    declaration = None
     try:
         _ensure_compatible(registry, plugin_id, loaded.plugins, state)
-        snapshot = read_person_panel(registry, state, plugin_id, panel_id)
         declaration = _find_ui(registry, plugin_id)
+        if declaration.panel.kind == "map_view":
+            map_view = read_map_panel(registry, state, plugin_id, panel_id)
+            return _render_map_panel(
+                request,
+                state,
+                loaded.plugins,
+                registry,
+                map_view,
+                usage=loaded.usage,
+            )
+        snapshot = read_person_panel(registry, state, plugin_id, panel_id)
         view = build_panel_view(declaration.model_dump(), snapshot)
     except PluginPanelError as exc:
         status_code = 400 if exc.code == "action_failed" else 404
+        if declaration is not None and declaration.panel.kind == "map_view":
+            return _render_map_panel(
+                request,
+                state,
+                loaded.plugins,
+                registry,
+                None,
+                usage=loaded.usage,
+                panel_error=str(exc),
+                panel_reason=getattr(exc, "reason", ""),
+                status_code=status_code,
+            )
         return _render_panel_error(
             request,
             state,
@@ -381,10 +419,6 @@ async def person_action(request: Request) -> JSONResponse:
     body = payload.get("request")
     if not isinstance(save_text, str) or not isinstance(body, dict):
         return _action_error("invalid_request", "请求缺少存档或行动字段。", 400)
-    try:
-        action_request = PersonActionRequest.model_validate(body)
-    except (ValidationError, TypeError, ValueError):
-        return _action_error("invalid_request", "行动请求字段不合法。", 400)
 
     try:
         loaded = load_save_document(save_text)
@@ -394,28 +428,84 @@ async def person_action(request: Request) -> JSONResponse:
 
     registry = load_registry(enabled=loaded.plugins)
     try:
-        _ensure_compatible(registry, action_request.plugin_id, loaded.plugins, state)
-        result = execute_person_action(registry, state, action_request)
-    except (PluginActionError, PluginPanelError) as exc:
-        return _action_failure(exc)
-    updated = result.state
+        plugin_id = body.get("plugin_id")
+        if not isinstance(plugin_id, str):
+            return _action_error("invalid_request", "行动请求字段不合法。", 400)
+        _ensure_compatible(registry, plugin_id, loaded.plugins, state)
+        declaration = _find_ui(registry, plugin_id)
 
-    try:
-        declaration = _find_ui(registry, action_request.plugin_id)
-        view = build_panel_view(declaration.model_dump(), result.view)
-    except PluginPanelError as exc:
+        if declaration.panel.kind == "map_view":
+            panel_id = body.get("panel_id")
+            action_id = body.get("action_id")
+            target_id = body.get("target_id")
+            expected_version = body.get("expected_version")
+            if (
+                not isinstance(panel_id, str)
+                or not isinstance(action_id, str)
+                or not isinstance(target_id, str)
+                or type(expected_version) is not int
+            ):
+                return _action_error("invalid_request", "行动请求字段不合法。", 400)
+            map_request = MapMoveRequest(
+                plugin_id=plugin_id,
+                panel_id=panel_id,
+                action_id=action_id,
+                target_location_id=target_id,
+                expected_version=expected_version,
+            )
+            try:
+                move_result = execute_map_move(registry, state, map_request)
+            except MapMoveError as exc:
+                return _action_error(
+                    exc.code,
+                    str(exc),
+                    _MAP_ACTION_STATUS.get(exc.code, 400),
+                )
+            return _action_success(
+                move_result.state,
+                move_result.view,
+                move_result.message,
+                registry,
+                loaded,
+            )
+
+        try:
+            action_request = PersonActionRequest.model_validate(body)
+        except (ValidationError, TypeError, ValueError):
+            return _action_error("invalid_request", "行动请求字段不合法。", 400)
+        person_result = execute_person_action(registry, state, action_request)
+        view = build_panel_view(declaration.model_dump(), person_result.view)
+    except (PluginActionError, PluginPanelError) as exc:
         return _action_failure(exc)
     except PanelViewError:
         return _action_error("action_failed", "面板数据无效，请联系插件作者。", 503)
 
+    return _action_success(
+        person_result.state,
+        view,
+        person_result.result_text,
+        registry,
+        loaded,
+    )
+
+
+def _action_success(
+    updated: GameState,
+    view: Any,
+    message: str,
+    registry: SeedPluginRegistry,
+    loaded: Any,
+) -> JSONResponse:
+    """人物与地图行动共用的成功响应；view 可以是 dataclass 或投影 dict。"""
     pending = updated.pending
+    payload_view = view if isinstance(view, dict) else dataclasses.asdict(view)
     return JSONResponse(
         {
             "ok": True,
-            "message": result.result_text,
+            "message": message,
             "state_version": updated.world.core.state_version,
             "prepared_version": None if pending is None else pending.prepared_version,
-            "view": dataclasses.asdict(view),
+            "view": payload_view,
             "summary": {
                 "year": updated.world.core.year,
                 "cultivation": updated.player.cultivation,
@@ -452,11 +542,15 @@ def _action_error(
 
 
 def _find_ui(registry: SeedPluginRegistry, plugin_id: str) -> PluginUI:
-    """返回已加载插件的人物界面声明；未登记时按不可用处理。"""
+    """返回已加载插件的界面声明，人物与地图共用。"""
     for plugin in registry.plugins:
-        if plugin.id == plugin_id and plugin.person is not None:
+        if plugin.id != plugin_id:
+            continue
+        if plugin.person is not None:
             return plugin.person.ui
-    raise PluginPanelError("plugin_unavailable", "本局的人物插件不可用。")
+        if plugin.map_plugin is not None:
+            return plugin.map_plugin.ui
+    raise PluginPanelError("plugin_unavailable", "本局的插件不可用。")
 
 
 def _ensure_compatible(
@@ -562,6 +656,53 @@ def _render_panel_error(
         },
         status_code=status_code,
     )
+
+
+def _render_map_panel(
+    request: Request,
+    state: GameState,
+    plugins: Mapping[str, PluginMeta],
+    registry: SeedPluginRegistry,
+    view: dict[str, object] | None,
+    *,
+    usage: Mapping[str, int] | None = None,
+    panel_error: str | None = None,
+    panel_reason: str = "",
+    status_code: int = 200,
+) -> HTMLResponse:
+    """渲染地图面板；view 为 None 时展示不可用原因。"""
+    return templates.TemplateResponse(
+        request,
+        "map_panel.html",
+        {
+            "state": state,
+            "view": view,
+            "current_name": _map_current_name(view),
+            "save_json": dump_save(
+                state, effective_plugins(registry, plugins, state), usage=usage
+            ),
+            "location_name": _location_name(state),
+            "seen_locations": _seen_locations(state),
+            "seen_characters": _seen_characters(state, registry),
+            "plugin_entries": visible_entries(registry, plugins, state),
+            "panel_error": panel_error,
+            "panel_reason": panel_reason,
+        },
+        status_code=status_code,
+    )
+
+
+def _map_current_name(view: dict[str, object] | None) -> str:
+    if not view:
+        return "未知地点"
+    locations = view.get("locations")
+    if not isinstance(locations, list):
+        return "未知地点"
+    for place in locations:
+        if isinstance(place, dict) and place.get("is_current"):
+            name = place.get("name")
+            return name if isinstance(name, str) else "未知地点"
+    return "未知地点"
 
 
 def _render_turn(

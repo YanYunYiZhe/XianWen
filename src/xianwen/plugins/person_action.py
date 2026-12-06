@@ -152,7 +152,9 @@ def execute_person_action(
 ) -> PersonActionResult:
     """执行行动并返回候选新状态；宿主成功保存后才可接纳该状态。"""
     plan = prepare_person_action(registry, state, request)
-    people = require_person_panel(registry, request.plugin_id, request.panel_id).people
+    person_plugin = require_person_panel(registry, request.plugin_id, request.panel_id)
+    people = person_plugin.people
+    panel = person_plugin.panel
     person = next(
         person for person in people.characters if person.id == request.target_id
     )
@@ -167,9 +169,7 @@ def execute_person_action(
             action_id=request.action_id,
             action_label=next(
                 button.label[:80]
-                for button in require_person_panel(
-                    registry, request.plugin_id, request.panel_id
-                ).panel.actions
+                for button in panel.actions
                 if button.id == request.action_id
             ),
         )
