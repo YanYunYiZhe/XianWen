@@ -233,6 +233,19 @@ document.addEventListener("DOMContentLoaded", () => {
     if (modelRefresh) {
       modelRefresh.addEventListener("click", loadModelStatus);
     }
+    const keySave = document.getElementById("model-key-save");
+    if (keySave) {
+      keySave.addEventListener("click", submitModelKey);
+    }
+    const keyInput = document.getElementById("model-api-key");
+    if (keyInput) {
+      keyInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          submitModelKey();
+        }
+      });
+    }
   }
 });
 
@@ -270,7 +283,12 @@ function renderModelStatus(status) {
     return;
   }
   const sessionLabels = { active: "可用", expired: "已失效", absent: "未建立" };
-  const keyLabels = { session: "玩家输入", env: "服务端环境变量", none: "未配置" };
+  const keyLabels = {
+    input: "玩家输入",
+    session: "玩家输入",
+    env: "服务端环境变量",
+    none: "未配置",
+  };
   setModelText("model-connected", status.connected ? "可用" : "无");
   setModelText("model-session-state", sessionLabels[status.session_state] || status.session_state);
   setModelText("model-key-source", keyLabels[status.key_source] || status.key_source);
@@ -289,6 +307,52 @@ function renderModelStatus(status) {
   if (error) {
     error.textContent = status.last_error ? "最近错误：" + status.last_error : "";
     error.hidden = !status.last_error;
+  }
+}
+
+async function submitModelKey() {
+  const holder = document.getElementById("save-data");
+  const input = document.getElementById("model-api-key");
+  const message = document.getElementById("model-key-message");
+  const key = input ? input.value.trim() : "";
+  if (!key) {
+    if (message) {
+      message.textContent = "请先填写 API Key。";
+    }
+    return;
+  }
+  if (message) {
+    message.textContent = "正在保存 Key……";
+  }
+  try {
+    const body = new URLSearchParams({
+      save: holder ? holder.value : "",
+      client_id: ensureClientId(),
+      api_key: key,
+    });
+    const response = await fetch("/game/model/key", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+    const data = await response.json();
+    if (!data || data.ok !== true) {
+      if (message) {
+        message.textContent = (data && data.message) || "Key 保存失败。";
+      }
+      return;
+    }
+    if (input) {
+      input.value = "";
+    }
+    renderModelStatus(data.status);
+    if (message) {
+      message.textContent = "Key 已保存到本进程内存。";
+    }
+  } catch (error) {
+    if (message) {
+      message.textContent = "网络异常，Key 未保存。";
+    }
   }
 }
 

@@ -134,6 +134,16 @@
     <p class="alert" id="model-last-error" hidden></p>
     <button class="nav-link" type="button" id="model-status-refresh">刷新</button>
     <section class="settings-section">
+      <h3>模型 Key</h3>
+      <p class="muted">Key 只保存在本进程内存，不写入存档，也不会回显。</p>
+      <div id="model-key-form" class="key-form">
+        <input type="password" id="model-api-key" name="api_key"
+               autocomplete="new-password" placeholder="粘贴新的 API Key" />
+        <button class="btn secondary" type="button" id="model-key-save">保存 Key</button>
+      </div>
+      <p class="muted" id="model-key-message" role="status"></p>
+    </section>
+    <section class="settings-section">
       <h3>运行详情</h3>
       <p class="muted">{{ model_status }}</p>
       <p class="muted">
