@@ -10,7 +10,7 @@ import re
 import socket
 from dataclasses import asdict
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock, Thread
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -750,6 +750,346 @@ def test_model_status_isolated_by_client_id(
     assert status["connected"] is False
     assert status["session_state"] == "expired"
     assert status["calls"] == 1
+
+
+def test_index_and_game_expose_password_key_inputs(client: TestClient) -> None:
+    page = client.get("/")
+    assert 'name="api_key"' in page.text
+    assert 'type="password"' in page.text
+    assert 'autocomplete="new-password"' in page.text
+
+    game = client.post("/game/start")
+    assert game.status_code == 200
+    assert 'id="model-key-form"' in game.text
+    assert 'id="model-api-key"' in game.text
+
+
+def test_model_key_creates_session_without_leaking_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model, "_sessions", {})
+    monkeypatch.setattr(model, "_key_set", {})
+    client_id = str(uuid4())
+    save = dump_save(start_new_game(world_seed=12))
+
+    response = client.post(
+        "/game/model/key",
+        data={"save": save, "client_id": client_id, "api_key": "sk-input"},
+    )
+    assert response.status_code == 200
+    status = response.json()["status"]
+    assert status["connected"] is True
+    assert status["session_state"] == "active"
+    assert status["key_source"] == "input"
+    assert status["calls"] == 0
+    assert status["tokens"] == 0
+    assert "sk-input" not in response.text
+
+
+def test_model_key_preserves_existing_usage(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client_id = str(uuid4())
+    state = start_new_game(world_seed=13)
+    save = dump_save(state, usage={"calls": 5, "tokens": 20})
+    generator = DeepSeekTurnGenerator(model._client, "old-key")
+    generator.calls = 2
+    generator.tokens = 10
+    monkeypatch.setattr(
+        model,
+        "_sessions",
+        {
+            (client_id, state.world.core.world_seed): SimpleNamespace(
+                generator=generator, lock=Lock()
+            )
+        },
+    )
+    monkeypatch.setattr(model, "_key_set", {})
+
+    response = client.post(
+        "/game/model/key",
+        data={"save": save, "client_id": client_id, "api_key": "new-key"},
+    )
+    assert response.status_code == 200
+    status = response.json()["status"]
+    assert status["key_source"] == "input"
+    assert status["calls"] == 5
+    assert status["tokens"] == 20
+    assert "new-key" not in response.text
+
+
+def test_model_key_counts_in_flight_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """换 Key 时旧会话的在途请求完成后，用量必须计入新会话。"""
+    client_id = str(uuid4())
+    state = start_new_game(world_seed=22)
+    entered = Event()
+    release = Event()
+    errors: list[BaseException] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        assert release.wait(5)
+        candidate = json.loads(json.loads(request.content)["messages"][1]["content"])[
+            "candidates"
+        ][0]
+        content = {
+            "seed_id": candidate["seed_id"],
+            "scene_text": "并发的山风。",
+            "choices": candidate["choices"],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"total_tokens": 64},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(content)},
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as old_client:
+        old = DeepSeekTurnGenerator(old_client, "old-key")
+        monkeypatch.setattr(
+            model,
+            "_sessions",
+            {
+                (client_id, state.world.core.world_seed): SimpleNamespace(
+                    generator=old, lock=Lock()
+                )
+            },
+        )
+        monkeypatch.setattr(model, "_key_set", {})
+
+        def run_prepare() -> None:
+            try:
+                model.prepare_web_turn(state, BASE_SEEDS, client_id)
+            except BaseException as exc:  # noqa: BLE001 - 线程异常需要带回主线程
+                errors.append(exc)
+
+        preparing = Thread(target=run_prepare)
+        preparing.start()
+        assert entered.wait(5), "旧会话请求没有进入在途状态"
+
+        replacing = Thread(
+            target=model.set_model_key, args=(state, client_id, "new-key")
+        )
+        replacing.start()
+        release.set()
+        preparing.join(5)
+        replacing.join(5)
+
+    assert not errors
+    assert not preparing.is_alive()
+    assert not replacing.is_alive()
+    status = model.describe_model_status(state, client_id)
+    assert status.connected is True
+    assert status.key_source == "input"
+    assert status.calls == 1
+    assert status.tokens == 64
+
+
+def test_model_key_publishes_before_releasing_session_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """复制用量和发布新会话必须在同一个临界区，避免中间窗口漏计。"""
+    client_id = str(uuid4())
+    state = start_new_game(world_seed=23)
+    slot = (client_id, state.world.core.world_seed)
+    observed: list[object] = []
+
+    class ObservedLock:
+        def __init__(self) -> None:
+            self._lock = Lock()
+
+        def __enter__(self) -> "ObservedLock":
+            self._lock.acquire()
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            observed.append(model._sessions.get(slot))
+            self._lock.release()
+
+    old = DeepSeekTurnGenerator(model._client, "old-key")
+    old.calls = 3
+    old.tokens = 30
+    monkeypatch.setattr(
+        model,
+        "_sessions",
+        {slot: SimpleNamespace(generator=old, lock=ObservedLock())},
+    )
+    monkeypatch.setattr(model, "_key_set", {})
+
+    model.set_model_key(state, client_id, "new-key", {"calls": 5, "tokens": 20})
+
+    new_session = model._sessions[slot]
+    assert observed and observed[0] is new_session
+    assert new_session.generator.calls == 5
+    assert new_session.generator.tokens == 30
+
+
+def test_model_key_and_status_validate_request(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model, "_sessions", {})
+    client_id = str(uuid4())
+    save = dump_save(start_new_game(world_seed=14))
+
+    missing_client = client.post(
+        "/game/model/key", data={"save": save, "api_key": "sk-input"}
+    )
+    assert missing_client.status_code == 400
+    assert missing_client.json()["code"] == "invalid_request"
+
+    missing_save = client.post(
+        "/game/model/key", data={"client_id": client_id, "api_key": "sk-input"}
+    )
+    assert missing_save.status_code == 400
+    assert missing_save.json()["code"] == "invalid_request"
+
+    empty_key = client.post(
+        "/game/model/key", data={"save": save, "client_id": client_id, "api_key": "  "}
+    )
+    assert empty_key.status_code == 400
+    assert empty_key.json()["code"] == "invalid_request"
+
+    broken_save = client.post(
+        "/game/model/key",
+        data={"save": "{not json}", "client_id": client_id, "api_key": "sk-input"},
+    )
+    assert broken_save.status_code == 400
+    assert broken_save.json()["code"] == "invalid_save"
+
+    status_missing_save = client.post(
+        "/game/model/status", data={"client_id": client_id}
+    )
+    assert status_missing_save.status_code == 400
+    assert status_missing_save.json()["code"] == "invalid_request"
+
+
+def test_start_uses_input_key_before_environment(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XIANWEN_MODEL_API_KEY", "env-key")
+    monkeypatch.setattr(model, "_sessions", {})
+    monkeypatch.setattr(model, "_key_set", {})
+    seen: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["Authorization"])
+        candidate = json.loads(json.loads(request.content)["messages"][1]["content"])[
+            "candidates"
+        ][0]
+        content = {
+            "seed_id": candidate["seed_id"],
+            "scene_text": "山门初开。",
+            "choices": candidate["choices"],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"total_tokens": 64},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(content)},
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
+        monkeypatch.setattr(model, "_client", transport)
+        response = client.post(
+            "/game/start",
+            data={
+                "plugin_choice": "1",
+                "client_id": str(uuid4()),
+                "api_key": "input-key",
+            },
+        )
+
+    assert response.status_code == 200
+    assert seen == ["Bearer input-key"]
+    assert "input-key" not in response.text
+    assert "env-key" not in response.text
+    save = _hidden(response.text, "save")
+    assert "input-key" not in save
+
+
+def test_resume_rebuilds_environment_session_after_restart(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XIANWEN_MODEL_API_KEY", "env-key")
+    monkeypatch.setattr(model, "_sessions", {})
+    monkeypatch.setattr(model, "_key_set", {})
+    client_id = str(uuid4())
+    save = dump_save(start_new_game(world_seed=21))
+    seen: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["Authorization"])
+        candidate = json.loads(json.loads(request.content)["messages"][1]["content"])[
+            "candidates"
+        ][0]
+        content = {
+            "seed_id": candidate["seed_id"],
+            "scene_text": "重启后山门依旧。",
+            "choices": candidate["choices"],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"total_tokens": 64},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(content)},
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
+        monkeypatch.setattr(model, "_client", transport)
+        response = client.post(
+            "/game/resume",
+            data={"save": save, "client_id": client_id},
+        )
+
+    assert response.status_code == 200
+    assert seen == ["Bearer env-key"]
+    assert json.loads(_hidden(response.text, "save"))["usage"] == {
+        "calls": 1,
+        "tokens": 64,
+    }
+    status = client.post(
+        "/game/model/status",
+        data={"save": _hidden(response.text, "save"), "client_id": client_id},
+    ).json()["status"]
+    assert status["connected"] is True
+    assert status["key_source"] == "env"
+
+
+def test_start_rejects_long_key_and_keeps_plugin_selection(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/game/start",
+        data={
+            "plugin_choice": "1",
+            "plugins": "alan-example",
+            "api_key": "x" * 4097,
+        },
+    )
+    assert response.status_code == 400
+    assert "API Key 过长" in response.text
+    assert re.search(r'value="alan-example"[^>]*checked', response.text)
+    assert re.search(r'name="api_key"[^>]*value="', response.text) is None
 
 
 def test_stored_usage_blocks_request_before_budget_check(

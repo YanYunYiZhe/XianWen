@@ -41,6 +41,7 @@ from xianwen.web.model import (
     describe_model_status,
     normalize_client_id,
     prepare_web_turn,
+    set_model_key,
     start_web_game,
     usage_snapshot,
 )
@@ -71,6 +72,7 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 router = APIRouter()
 
 _LOCATION_NAMES = {record.id: record.name for record in BASE_LOCATIONS}
+_MAX_API_KEY_LENGTH = 4096
 
 _ENDING_TEXTS = {
     ENDING_INITIATED: ("十年入门", "十年风雨，你终于摸到了道的门槛。"),
@@ -101,24 +103,30 @@ _ACTION_STATUS = {
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request) -> HTMLResponse:
     """渲染开始页；勾选项只作用于新游戏。"""
-    return templates.TemplateResponse(
-        request,
-        "index.html",
-        {"plugin_options": plugin_options(), "plugin_error": plugin_config_error()},
-    )
+    return _render_start(request)
 
 
 @router.post("/game/start", response_class=HTMLResponse)
 async def start_game(
     request: Request,
     client_id: Annotated[str | None, Form()] = None,
+    api_key: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
     """创建新游戏并准备第一回合；开局勾选即本局锁定名单。"""
     form = await request.form()
-    registry = load_registry(enabled=_selected_plugins(form))
+    selected = _selected_plugins(form)
+    key = api_key.strip()
+    if len(key) > _MAX_API_KEY_LENGTH:
+        return _render_start(
+            request,
+            error="API Key 过长，请重新填写。",
+            selected=selected,
+            status_code=400,
+        )
+    registry = load_registry(enabled=selected)
     plugins = _plugin_meta(registry)
     client = normalize_client_id(client_id) or ""
-    state = register_available_characters(start_web_game(client), plugins)
+    state = register_available_characters(start_web_game(client, key or None), plugins)
     seeds = collect_turn_seeds(state, plugins)
     state = await run_in_threadpool(prepare_web_turn, state, seeds, client)
     usage = usage_snapshot(state, client)
@@ -247,31 +255,45 @@ def next_turn(
 
 @router.post("/game/model/status")
 def model_status(
-    save: Annotated[str, Form()],
+    save: Annotated[str, Form()] = "",
     client_id: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
     """查询本局模型会话与用量；只返回安全投影，不建立会话。"""
     client = normalize_client_id(client_id)
     if client is None:
-        return JSONResponse(
-            {
-                "ok": False,
-                "code": "invalid_request",
-                "message": "缺少合法的浏览器会话标识。",
-            },
-            status_code=400,
-        )
+        return _model_error("invalid_request", "缺少合法的浏览器会话标识。")
+    if not save:
+        return _model_error("invalid_request", "缺少存档。")
     try:
         loaded = load_save_document(save)
     except SaveFormatError:
-        return JSONResponse(
-            {
-                "ok": False,
-                "code": "invalid_save",
-                "message": "存档格式无效，请重新打开页面。",
-            },
-            status_code=400,
-        )
+        return _model_error("invalid_save", "存档格式无效，请重新打开页面。")
+    status = describe_model_status(loaded.state, client, loaded.usage)
+    return JSONResponse({"ok": True, "status": dataclasses.asdict(status)})
+
+
+@router.post("/game/model/key")
+def model_key(
+    save: Annotated[str, Form()] = "",
+    client_id: Annotated[str | None, Form()] = None,
+    api_key: Annotated[str, Form()] = "",
+) -> JSONResponse:
+    """为当前存档的槽建立或替换 Key；Key 只保存在进程内存。"""
+    client = normalize_client_id(client_id)
+    if client is None:
+        return _model_error("invalid_request", "缺少合法的浏览器会话标识。")
+    if not save:
+        return _model_error("invalid_request", "缺少存档。")
+    key = api_key.strip()
+    if not key:
+        return _model_error("invalid_request", "缺少 API Key。")
+    if len(key) > _MAX_API_KEY_LENGTH:
+        return _model_error("invalid_request", "API Key 过长。")
+    try:
+        loaded = load_save_document(save)
+    except SaveFormatError:
+        return _model_error("invalid_save", "存档格式无效，请重新打开页面。")
+    set_model_key(loaded.state, client, key, loaded.usage)
     status = describe_model_status(loaded.state, client, loaded.usage)
     return JSONResponse({"ok": True, "status": dataclasses.asdict(status)})
 
@@ -476,6 +498,37 @@ def _selected_plugins(form: FormData) -> frozenset[str] | None:
         return None
     return frozenset(
         value for value in form.getlist("plugins") if isinstance(value, str) and value
+    )
+
+
+def _render_start(
+    request: Request,
+    *,
+    error: str | None = None,
+    selected: frozenset[str] | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """开始页；失败时保留插件勾选，但不回填 API Key。"""
+    options = plugin_options()
+    if selected is not None:
+        for option in options:
+            option["checked"] = option["id"] in selected
+    return templates.TemplateResponse(
+        request,
+        "index.html",
+        {
+            "plugin_options": options,
+            "plugin_error": plugin_config_error(),
+            "error": error,
+        },
+        status_code=status_code,
+    )
+
+
+def _model_error(code: str, message: str) -> JSONResponse:
+    return JSONResponse(
+        {"ok": False, "code": code, "message": message},
+        status_code=400,
     )
 
 
