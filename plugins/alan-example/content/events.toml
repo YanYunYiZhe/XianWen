@@ -3,6 +3,7 @@ id = "alan-example.herb_talk"
 fallback_scene_text = "阿岚把药篓放在石阶上，抬眼看你。"
 category = "social"
 location_ids = ["base.village"]
+character_ids = ["alan-example.alan"]
 
 [[events.choices]]
 id = "listen"

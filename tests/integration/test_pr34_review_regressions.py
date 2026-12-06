@@ -185,3 +185,61 @@ def test_old_pending_fields_load_with_safe_defaults():
     restored = load_save(json.dumps(document))
     assert restored.pending.seed_fingerprint is None
     assert restored.pending.seed_id == state.pending.seed_id
+
+
+def test_alan_character_reference_upgrade_preserves_locked_old_save(
+    tmp_path, monkeypatch, client
+):
+    root = Path(__file__).resolve().parents[2]
+    plugin = tmp_path / "alan-example"
+    shutil.copytree(root / "plugins" / "alan-example", plugin)
+    monkeypatch.setenv(PLUGIN_ROOT_ENV, str(tmp_path))
+    events = plugin / "content" / "events.toml"
+    upgraded = events.read_text(encoding="utf-8")
+    old = upgraded.replace('character_ids = ["alan-example.alan"]\n', "")
+    assert old != upgraded
+    events.write_text(old, encoding="utf-8")
+    registry = load_seed_plugins(tmp_path)
+    seed = next(seed for seed in registry.events if seed.id == "alan-example.herb_talk")
+    state = prepare_turn(start_new_game(), Random(0), seeds=(seed,))
+    meta = {"alan-example": PluginMeta(registry.plugins[0].version, "2")}
+    saved = dump_save(state, meta)
+    assert state.pending is not None
+    payload = {
+        "save": saved,
+        "event_id": seed.id,
+        "choice_id": "listen",
+        "expected_version": state.pending.prepared_version,
+    }
+
+    events.write_text(upgraded, encoding="utf-8")
+    changed = next(
+        seed
+        for seed in load_seed_plugins(tmp_path).events
+        if seed.id == "alan-example.herb_talk"
+    )
+    assert changed.character_ids == ("alan-example.alan",)
+    with pytest.raises(InvalidSeedTurnError, match="content has changed"):
+        submit_choice(
+            state, seed.id, "listen", state.pending.prepared_version, seeds=(changed,)
+        )
+    for endpoint in ("/game/resume", "/game/choice"):
+        response = client.post(endpoint, data=payload)
+        assert response.status_code == 409
+        assert "内容已改变" in response.text
+        assert _page_state(response) == state
+
+    # Restore the original plugin, finish the locked turn, then upgrade.
+    events.write_text(old, encoding="utf-8")
+    resumed = client.post("/game/resume", data={"save": saved})
+    assert resumed.status_code == 200
+    assert _page_state(resumed) == state
+    settled = client.post("/game/choice", data=payload)
+    assert settled.status_code == 200
+    after = _page_state(settled)
+    assert after.pending is None
+    events.write_text(upgraded, encoding="utf-8")
+    response = client.post("/game/next", data={"save": dump_save(after, meta)})
+    assert response.status_code == 200
+    updated = _page_state(response)
+    assert any(p.id == "alan-example.alan" for p in updated.world.dynamic.characters)

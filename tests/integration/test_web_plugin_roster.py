@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from xianwen.main import app
 from xianwen.web.plugins import PLUGIN_ROOT_ENV
+from xianwen.web.save import load_save
 
 FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "plugins"
 EXTRA_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "extra-plugins"
@@ -64,7 +65,7 @@ def test_seen_characters_include_plugin_after_talk(client: TestClient) -> None:
                 "panel_id": "people",
                 "action_id": "talk",
                 "target_id": "alan-example.alan",
-                "expected_version": 1,
+                "expected_version": load_save(_hidden(page)).world.core.state_version,
             },
         },
     )
