@@ -416,6 +416,44 @@ function applyPanelView(panel, view) {
   if (version) {
     version.textContent = "第 " + view.state_version + " 版";
   }
+
+  if (view.data_source === "map") {
+    const blocked = view.blocked_reason || "";
+    const blockedNode = panel.querySelector(".map-blocked");
+    if (blockedNode) {
+      blockedNode.textContent = blocked;
+      blockedNode.hidden = blocked === "";
+    }
+    const current = (view.locations || []).find((place) => place.is_current);
+    const currentNode = panel.querySelector("[data-map-current]");
+    if (currentNode) {
+      currentNode.textContent = current ? current.name : "未知地点";
+    }
+    (view.locations || []).forEach((place) => {
+      const row = panel.querySelector('[data-location="' + place.id + '"]');
+      if (!row) {
+        return;
+      }
+      row.classList.toggle("is-current", Boolean(place.is_current));
+      const status = row.querySelector("[data-place-status]");
+      if (status) {
+        const text = place.is_current ? "你在这里。" : place.reason || "";
+        status.textContent = text;
+        status.hidden = text === "";
+      }
+      const button = row.querySelector("button.panel-action");
+      if (!button) {
+        return;
+      }
+      const label = (view.move && view.move.label) || "前往";
+      const reason = place.reason || blocked;
+      button.disabled = !place.can_move_to || blocked !== "";
+      button.title = reason;
+      button.textContent = reason ? label + "（" + reason + "）" : label;
+    });
+    return;
+  }
+
   (view.items || []).forEach((item) => {
     const node = panel.querySelector('[data-id="' + item.id + '"]');
     if (!node) {

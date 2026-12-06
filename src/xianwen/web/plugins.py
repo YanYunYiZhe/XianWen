@@ -21,7 +21,7 @@ from xianwen.plugins import (
     PluginLoadError,
     SeedPluginRegistry,
     collect_plugin_seeds,
-    list_plugin_ui,
+    list_plugin_entries,
     load_plugin_config,
     load_seed_plugins,
 )
@@ -128,14 +128,11 @@ def effective_plugins(
 def visible_entries(
     registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta], state: GameState
 ) -> tuple[PluginUI, ...]:
-    """顶栏可见的人物入口，只保留通过兼容校验的插件。"""
+    """顶栏可见入口，人物与地图共用同一排序，只保留兼容插件。"""
     available = compatible_ids(registry, stored, state)
-    return tuple(ui for ui in list_plugin_ui(registry) if ui.plugin_id in available)
-
-
-def navigation_entries(registry: SeedPluginRegistry) -> tuple[PluginUI, ...]:
-    """顶栏可见的人物入口，已按插件的 slot / order 排序。"""
-    return list_plugin_ui(registry)
+    return tuple(
+        ui for ui in list_plugin_entries(registry) if ui.plugin_id in available
+    )
 
 
 def _compatible(stored: PluginMeta, current: PluginMeta) -> bool:

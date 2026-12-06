@@ -771,6 +771,51 @@ blockquote {
   gap: 10px;
 }
 
+.map-current {
+  margin: 0 0 12px;
+  color: var(--ink-soft);
+}
+
+.map-current strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.map-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-place {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 12px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.map-place.is-current {
+  border-left: 3px solid var(--accent);
+  background: var(--paper-deep);
+}
+
+.map-place-text p {
+  margin: 0 0 4px;
+}
+
+.map-place-text p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .map-place {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 .panel-action {
   font: inherit;
   font-size: 13px;
