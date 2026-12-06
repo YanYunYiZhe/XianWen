@@ -14,6 +14,23 @@ from xianwen.plugins.config import (
 )
 from xianwen.plugins.errors import PluginConfigError, PluginLoadError
 from xianwen.plugins.loader import load_plugin
+from xianwen.plugins.map_action import (
+    MapMoveError,
+    MapMovePlan,
+    MapMoveRequest,
+    MapMoveResult,
+    execute_map_move,
+    prepare_map_move,
+)
+from xianwen.plugins.map_host import MapHostUnavailable, core_map_view, core_move_player
+from xianwen.plugins.map_panel import (
+    MapLocationView,
+    MapView,
+    move_blocked_reason,
+    project_map_view,
+    read_map_panel,
+    require_map_plugin,
+)
 from xianwen.plugins.models import (
     LoadedPlugin,
     LoadedSeedPlugin,
@@ -31,16 +48,27 @@ from xianwen.plugins.person_action import (
 from xianwen.plugins.person_events import collect_plugin_seeds
 from xianwen.plugins.person_panel import (
     PluginPanelError,
+    list_plugin_entries,
     list_plugin_ui,
     read_person_panel,
 )
 from xianwen.plugins.registry import load_plugins
 from xianwen.plugins.seed_loader import load_seed_plugin
 from xianwen.plugins.seed_registry import load_seed_plugins
+from xianwen.plugins.ui import MapPanel, MapPlugin, PluginUI, is_map_ui
 
 __all__ = [
     "collect_plugin_seeds",
     "CONFIG_FILENAME",
+    "MapHostUnavailable",
+    "MapLocationView",
+    "MapMoveError",
+    "MapMovePlan",
+    "MapMoveRequest",
+    "MapMoveResult",
+    "MapPanel",
+    "MapPlugin",
+    "MapView",
     "LoadedPlugin",
     "LoadedSeedPlugin",
     "PersonActionPlan",
@@ -52,14 +80,25 @@ __all__ = [
     "PluginLoadError",
     "PluginPanelError",
     "PluginRegistry",
+    "PluginUI",
     "SeedPluginRegistry",
+    "core_map_view",
+    "core_move_player",
+    "execute_map_move",
     "execute_person_action",
+    "is_map_ui",
+    "list_plugin_entries",
     "list_plugin_ui",
     "load_plugin",
     "load_plugin_config",
     "load_plugins",
     "load_seed_plugin",
     "load_seed_plugins",
+    "move_blocked_reason",
+    "prepare_map_move",
     "prepare_person_action",
+    "project_map_view",
+    "read_map_panel",
     "read_person_panel",
+    "require_map_plugin",
 ]

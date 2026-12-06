@@ -157,7 +157,7 @@ def _progress_compatible(plugin: LoadedSeedPlugin, state: GameState) -> bool:
     }
     meter_max = {
         field.key: field.max
-        for field in person_plugin.ui.panel.fields
+        for field in person_plugin.panel.fields
         if isinstance(field, MeterField)
     }
     for record in state.world.dynamic.plugin_states:

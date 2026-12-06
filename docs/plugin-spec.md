@@ -284,3 +284,121 @@ registry = load_seed_plugins(Path("plugins"), enabled=frozenset())  # 全部禁�
 - 未锁定该旧事件的存档可沿用原有兼容检查；无 pending 时，下次年度准备会补登记公开人物。登记不代表已经遇见。
 
 专项回归覆盖：旧版真实阿岚事件锁定→补人物引用→核心拒绝结算与 Web resume/choice 返回 409 且状态不变→恢复原版插件继续结算→升级后 next 正常并登记人物。真实 DeepSeek 的人物复用与剧情承接仍待试玩。
+
+## 13. 地图插件（评审稿，2026-12-05）
+
+地图插件只声明“在哪里放一块从核心读数据的面板”，不自带地点、不写状态。它因此是最小插件：目录里可以只有两个文件。
+
+```text
+plugins/<plugin-id>/
+├── plugin.toml
+└── ui.json            # panel.kind = "map_view"
+```
+
+`content/events.toml` 和 `content/people.json` 都可以不存在。反过来，只声明地图面板的插件不能再带 `people.json`：一个人物面板配不了两块不同来源的面板。
+
+### 13.1 ui.json
+
+除 `panel` 外与人物插件完全相同（`plugin_id`、`plugin_version` 必须与 `plugin.toml` 一致，`api_version = "2"`，`entry.slot = "game.navigation"`）。
+
+| 字段 | 类型 | 规则 |
+| --- | --- | --- |
+| `panel.id` | 字符串 | 必须等于 `entry.id`。 |
+| `panel.title` | 字符串 | 面板标题。 |
+| `panel.kind` | 字符串 | 固定 `"map_view"`。 |
+| `panel.data_source` | 字符串 | 必须显式写 `"map"`：声明这块面板的数据来自地图，不是插件私有状态。 |
+| `panel.locations_key` | 字符串 | 默认 `"locations"`；宿主把地点列表放在这个键下。 |
+| `panel.current_key` | 字符串 | 默认 `"current_location_id"`；宿主把当前位置 ID 放在这个键下。 |
+| `panel.blocked_key` | 字符串 | 默认 `"blocked_reason"`；整块地图的封锁原因，空字符串表示可以动身。 |
+| `panel.move.id` | 字符串 | 移动按钮 ID，也是移动请求里的 `action_id`。 |
+| `panel.move.label` | 字符串 | 按钮文案，例如“前往”。 |
+| `panel.move.result_text` | 字符串 | 可选。只允许 `{from_name}`、`{to_name}` 两个占位符。 |
+
+```json
+{
+  "plugin_id": "map-example",
+  "plugin_version": "0.1.0",
+  "api_version": "2",
+  "entry": { "id": "world_map", "label": "舆图", "slot": "game.navigation", "order": 30 },
+  "panel": {
+    "id": "world_map",
+    "title": "山河舆图",
+    "kind": "map_view",
+    "data_source": "map",
+    "locations_key": "locations",
+    "current_key": "current_location_id",
+    "blocked_key": "blocked_reason",
+    "move": { "id": "move", "label": "前往", "result_text": "你从{from_name}动身，前往{to_name}。" }
+  }
+}
+```
+
+完整可运行样例：`examples/map-example/`。复制成 `plugins/map-example` 即可在本局勾选“山河舆图”。
+
+### 13.2 插件不拥有的东西
+
+- **地点表**：地点只来自核心（基础地点加本局已登记地点）。面板声明里出现 `locations` 之类的表会被拒绝。
+- **当前位置与版本**：由宿主读取 `GameState`，插件拿不到写入口。
+- **移动规则**：路线、旅费、邻接限制本轮都不存在；前往任何已登记地点都由核心判定是否允许。
+
+### 13.3 宿主投影（宿主填数据，插件只提供键名）
+
+```json
+{
+  "plugin_id": "map-example",
+  "panel_id": "world_map",
+  "data_source": "map",
+  "title": "山河舆图",
+  "state_version": 12,
+  "current_location_id": "base.village",
+  "locations": [
+    {
+      "id": "base.secret_realm",
+      "name": "落霞古涧",
+      "description": "",
+      "is_current": false,
+      "can_move_to": true,
+      "reason": ""
+    }
+  ],
+  "blocked_reason": "",
+  "move": { "id": "move", "label": "前往", "enabled": true, "reason": "" }
+}
+```
+
+不可移动时 `can_move_to = false` 并给出 `reason`，文案直接沿用核心：本局已结束（“本局已结束，不能移动。”）、当前事件未结算（“请先完成当前事件，再前往其他地点。”）、或已在该地（“你已经在此地。”）。`blocked_reason` 非空时整块地图禁用，宿主只允许查看。
+
+### 13.4 移动请求与错误
+
+Web 复用 `POST /game/plugins/actions`，请求仍为 `{save, request}`。其中 `request.target_id` 是地点 ID。宿主根据面板声明分派到地图，并把目标字段映射为下方 Python 接口的 `target_location_id`。
+
+```json
+{
+  "plugin_id": "map-example",
+  "panel_id": "world_map",
+  "action_id": "move",
+  "target_location_id": "base.secret_realm",
+  "expected_version": 12
+}
+```
+
+宿主校验后调用核心移动入口 `move_player(state, target_location_id, *, expected_version) -> MapMoveResult`（PR39），平台只取其中的 `state` 再重新投影面板；插件不参与状态提交。失败码（`MapMoveError.code`）：
+
+| code | 含义 |
+| --- | --- |
+| `stale_version` | `expected_version` 不是当前版本，重新打开地图。 |
+| `turn_pending` | 请先完成当前事件，再前往其他地点。 |
+| `game_ended` | 本局已结束，不能移动。 |
+| `invalid_action` | 面板没有这个移动按钮。 |
+| `invalid_target` | 目标不是已登记地点。 |
+| `already_there` | 你已经在此地。 |
+| `map_unavailable` | 核心还没有 `move_player`（PR39 未合并），状态不变。 |
+| `move_failed` | 核心拒绝或返回的快照不符合契约（版本 +1、年份回合不变、位置到达）。 |
+
+面板查询失败沿用人物面板的 `PluginPanelError`：`plugin_unavailable`（含 `not_enabled` / `missing` / `incompatible`）、`invalid_panel`。
+
+### 13.5 版本与兼容
+
+- `api_version = "2"`，与人物插件同一套加载器、同一份启动名单。
+- 现有人物插件与纯事件插件不受影响：`LoadedSeedPlugin.person` 语义不变，地图插件写入新字段 `map_plugin`。
+- 地图插件不写 `plugin_states`，因此不需要 `state_schema`；存档里的插件条目仍按安装版本记录。
