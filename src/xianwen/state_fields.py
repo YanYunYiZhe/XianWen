@@ -12,7 +12,7 @@ _CREDENTIAL_FRAGMENTS = (
     "authorization",
     "credential",
 )
-_COUNTER_NAME = re.compile(r"(^|[._])(?:tokens?_count|total_tokens)(?=$|[._])")
+_COUNTER_NAME = re.compile(r"(^|[._])(?:tokens?_count|total_tokens|tokens?)(?=$|[._])")
 
 
 def is_credential_field(key: str, value: object) -> bool:

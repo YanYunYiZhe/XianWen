@@ -8,6 +8,7 @@ import dataclasses
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -61,10 +62,11 @@ class PluginMeta:
 
 @dataclass(frozen=True, slots=True)
 class LoadedSave:
-    """读档结果：完整状态与存档声明的本局插件名单。"""
+    """读档结果：完整状态、存档声明的本局插件名单与模型用量。"""
 
     state: GameState
     plugins: dict[str, PluginMeta]
+    usage: dict[str, int] = dataclass_field(default_factory=dict)
 
 
 # 只允许还原这些不可变数据结构，防止存档构造任意对象。
@@ -288,11 +290,15 @@ def _without_plugin_states(state: GameState) -> GameState:
 
 
 def build_save(
-    state: GameState, plugins: Mapping[str, PluginMeta] | None = None
+    state: GameState,
+    plugins: Mapping[str, PluginMeta] | None = None,
+    *,
+    usage: Mapping[str, int] | None = None,
 ) -> SaveDocument:
     """把完整核心状态包装成可保存的存档信封。
 
     plugin_state 的键就是本局锁定名单：传入的插件即使尚无进度也会写入条目。
+    usage 缺失时保持空字典，现有调用无需改动。
     """
     plugin_state: dict[str, dict[str, Any]] = {}
     plugin_versions: dict[str, str] = {}
@@ -315,6 +321,7 @@ def build_save(
         game=encoded,
         plugin_state=plugin_state,
         plugin_versions=plugin_versions,
+        usage=dict(usage or {}),
     )
     _reject_credentials(document.model_dump())
     return document
@@ -333,7 +340,11 @@ def _restore_document(save: SaveDocument) -> LoadedSave:
     plugins, records = _parse_plugin_state(save.plugin_state)
     dynamic = replace(state.world.dynamic, plugin_states=records)
     world = replace(state.world, dynamic=dynamic)
-    return LoadedSave(state=replace(state, world=world), plugins=plugins)
+    return LoadedSave(
+        state=replace(state, world=world),
+        plugins=plugins,
+        usage=dict(save.usage),
+    )
 
 
 def restore_state(save: SaveDocument) -> GameState:
@@ -341,9 +352,14 @@ def restore_state(save: SaveDocument) -> GameState:
     return _restore_document(save).state
 
 
-def dump_save(state: GameState, plugins: Mapping[str, PluginMeta] | None = None) -> str:
+def dump_save(
+    state: GameState,
+    plugins: Mapping[str, PluginMeta] | None = None,
+    *,
+    usage: Mapping[str, int] | None = None,
+) -> str:
     """序列化为 JSON 字符串，供页面隐藏字段或浏览器本地存储使用。"""
-    return build_save(state, plugins).model_dump_json()
+    return build_save(state, plugins, usage=usage).model_dump_json()
 
 
 def load_save_document(text: str) -> LoadedSave:

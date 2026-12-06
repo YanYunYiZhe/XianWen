@@ -38,8 +38,11 @@ from xianwen.plugins import (
 from xianwen.plugins.people import PluginUI
 from xianwen.web.model import (
     describe_model_session,
+    describe_model_status,
+    normalize_client_id,
     prepare_web_turn,
     start_web_game,
+    usage_snapshot,
 )
 from xianwen.web.panel import PanelViewError, build_panel_view
 from xianwen.web.plugins import (
@@ -105,15 +108,27 @@ def index(request: Request) -> HTMLResponse:
 
 
 @router.post("/game/start", response_class=HTMLResponse)
-async def start_game(request: Request) -> HTMLResponse:
+async def start_game(
+    request: Request,
+    client_id: Annotated[str | None, Form()] = None,
+) -> HTMLResponse:
     """创建新游戏并准备第一回合；开局勾选即本局锁定名单。"""
     form = await request.form()
     registry = load_registry(enabled=_selected_plugins(form))
     plugins = _plugin_meta(registry)
-    state = start_web_game()
+    client = normalize_client_id(client_id) or ""
+    state = start_web_game(client)
     seeds = collect_turn_seeds(state, plugins)
-    state = await run_in_threadpool(prepare_web_turn, state, seeds)
-    return _render_turn(request, state, plugins, fresh=True)
+    state = await run_in_threadpool(prepare_web_turn, state, seeds, client)
+    usage = usage_snapshot(state, client)
+    return _render_turn(
+        request,
+        state,
+        plugins,
+        fresh=True,
+        client_id=client,
+        usage=usage,
+    )
 
 
 @router.post("/game/choice", response_class=HTMLResponse)
@@ -123,6 +138,7 @@ def play_choice(
     event_id: Annotated[str, Form()],
     choice_id: Annotated[str, Form()],
     expected_version: Annotated[str, Form()],
+    client_id: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:
     """提交玩家选择；非法输入失败关闭，不修改状态。"""
     try:
@@ -130,6 +146,7 @@ def play_choice(
     except SaveFormatError:
         return _render_broken_save(request)
     state = loaded.state
+    client = normalize_client_id(client_id) or ""
 
     try:
         version = int(expected_version)
@@ -140,13 +157,21 @@ def play_choice(
             loaded.plugins,
             error="该选项无效，请重新选择。",
             status_code=400,
+            client_id=client,
+            usage=loaded.usage,
         )
 
     seeds = collect_turn_seeds(state, loaded.plugins)
     locked_error = locked_plugin_error(state, loaded.plugins, seeds)
     if locked_error:
         return _render_turn(
-            request, state, loaded.plugins, error=locked_error, status_code=409
+            request,
+            state,
+            loaded.plugins,
+            error=locked_error,
+            status_code=409,
+            client_id=client,
+            usage=loaded.usage,
         )
     try:
         result = submit_choice(
@@ -163,18 +188,25 @@ def play_choice(
             loaded.plugins,
             error="该选项无效，请重新选择。",
             status_code=400,
+            client_id=client,
+            usage=loaded.usage,
         )
     return _render_result(
         request,
         result,
         loaded.plugins,
         cultivation_change=result.state.player.cultivation - state.player.cultivation,
+        usage=loaded.usage,
     )
 
 
 @router.post("/game/next", response_class=HTMLResponse)
 @router.post("/game/resume", response_class=HTMLResponse)
-def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
+def next_turn(
+    request: Request,
+    save: Annotated[str, Form()],
+    client_id: Annotated[str | None, Form()] = None,
+) -> HTMLResponse:
     """进入下一回合；已有锁定事件时原样显示，不重抽。
 
     `/game/resume` 与 `/game/next` 共用同一逻辑：继续游戏时若存档停在结算
@@ -185,21 +217,61 @@ def next_turn(request: Request, save: Annotated[str, Form()]) -> HTMLResponse:
     except SaveFormatError:
         return _render_broken_save(request)
     state = loaded.state
+    client = normalize_client_id(client_id) or ""
 
     if state.ended:
         return _render_ending(request, state)
 
+    usage = loaded.usage
     try:
         seeds = collect_turn_seeds(state, loaded.plugins)
         locked_error = locked_plugin_error(state, loaded.plugins, seeds)
         if locked_error:
             return _render_turn(
-                request, state, loaded.plugins, error=locked_error, status_code=409
+                request,
+                state,
+                loaded.plugins,
+                error=locked_error,
+                status_code=409,
+                client_id=client,
+                usage=usage,
             )
-        state = prepare_web_turn(state, seeds)
+        state = prepare_web_turn(state, seeds, client)
+        usage = usage_snapshot(state, client, loaded.usage)
     except GameEndedError:
         return _render_ending(request, state)
-    return _render_turn(request, state, loaded.plugins)
+    return _render_turn(request, state, loaded.plugins, client_id=client, usage=usage)
+
+
+@router.post("/game/model/status")
+def model_status(
+    save: Annotated[str, Form()],
+    client_id: Annotated[str | None, Form()] = None,
+) -> JSONResponse:
+    """查询本局模型会话与用量；只返回安全投影，不建立会话。"""
+    client = normalize_client_id(client_id)
+    if client is None:
+        return JSONResponse(
+            {
+                "ok": False,
+                "code": "invalid_request",
+                "message": "缺少合法的浏览器会话标识。",
+            },
+            status_code=400,
+        )
+    try:
+        loaded = load_save_document(save)
+    except SaveFormatError:
+        return JSONResponse(
+            {
+                "ok": False,
+                "code": "invalid_save",
+                "message": "存档格式无效，请重新打开页面。",
+            },
+            status_code=400,
+        )
+    status = describe_model_status(loaded.state, client, loaded.usage)
+    return JSONResponse({"ok": True, "status": dataclasses.asdict(status)})
 
 
 @router.post("/game/panel", response_class=HTMLResponse)
@@ -229,7 +301,13 @@ def show_panel(
     except PluginPanelError as exc:
         status_code = 400 if exc.code == "action_failed" else 404
         return _render_panel_error(
-            request, state, loaded.plugins, registry, exc, status_code
+            request,
+            state,
+            loaded.plugins,
+            registry,
+            exc,
+            status_code,
+            usage=loaded.usage,
         )
     except PanelViewError:
         return _render_panel_error(
@@ -239,6 +317,7 @@ def show_panel(
             registry,
             PluginPanelError("action_failed", "面板数据无效，请联系插件作者。"),
             400,
+            usage=loaded.usage,
         )
     return templates.TemplateResponse(
         request,
@@ -247,7 +326,9 @@ def show_panel(
             "state": state,
             "view": view,
             "save_json": dump_save(
-                state, effective_plugins(registry, loaded.plugins, state)
+                state,
+                effective_plugins(registry, loaded.plugins, state),
+                usage=loaded.usage,
             ),
             "location_name": _location_name(state),
             "seen_locations": _seen_locations(state),
@@ -318,7 +399,9 @@ async def person_action(request: Request) -> JSONResponse:
                 "location_name": _location_name(updated),
             },
             "save": dump_save(
-                updated, effective_plugins(registry, loaded.plugins, updated)
+                updated,
+                effective_plugins(registry, loaded.plugins, updated),
+                usage=loaded.usage,
             ),
         }
     )
@@ -401,6 +484,8 @@ def _render_panel_error(
     registry: SeedPluginRegistry,
     exc: PluginPanelError,
     status_code: int,
+    *,
+    usage: Mapping[str, int] | None = None,
 ) -> HTMLResponse:
     """面板不可用时给出明确原因，不渲染空白页。"""
     reason = _PANEL_REASONS.get(exc.reason or "", "")
@@ -410,7 +495,9 @@ def _render_panel_error(
         {
             "state": state,
             "view": None,
-            "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
+            "save_json": dump_save(
+                state, effective_plugins(registry, plugins, state), usage=usage
+            ),
             "location_name": _location_name(state),
             "seen_locations": _seen_locations(state),
             "seen_characters": _seen_characters(state, registry),
@@ -430,6 +517,8 @@ def _render_turn(
     error: str | None = None,
     status_code: int = 200,
     fresh: bool = False,
+    client_id: str = "",
+    usage: Mapping[str, int] | None = None,
 ) -> HTMLResponse:
     """渲染当前锁定回合；save_json 是唯一随页面流转的状态载体。
 
@@ -445,11 +534,15 @@ def _render_turn(
         {
             "state": state,
             "pending": pending,
-            "model_status": describe_model_session(state),
+            "model_status": describe_model_session(state, client_id),
             "location_name": _location_name(state),
             "seen_locations": _seen_locations(state),
             "seen_characters": _seen_characters(state, registry),
-            "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
+            "save_json": dump_save(
+                state,
+                effective_plugins(registry, plugins, state),
+                usage=usage,
+            ),
             "plugin_entries": visible_entries(registry, plugins, state),
             "error": error,
             "fresh_game": fresh,
@@ -464,6 +557,7 @@ def _render_result(
     plugins: Mapping[str, PluginMeta],
     *,
     cultivation_change: int,
+    usage: Mapping[str, int] | None = None,
 ) -> HTMLResponse:
     """渲染本回合结算；结束后直接进入结局页。"""
     state = result.state
@@ -478,7 +572,11 @@ def _render_result(
             "location_name": _location_name(state),
             "seen_locations": _seen_locations(state),
             "seen_characters": _seen_characters(state, registry),
-            "save_json": dump_save(state, effective_plugins(registry, plugins, state)),
+            "save_json": dump_save(
+                state,
+                effective_plugins(registry, plugins, state),
+                usage=usage,
+            ),
             "plugin_entries": visible_entries(registry, plugins, state),
             "cultivation_change": cultivation_change,
             "result_text": result.result_text,

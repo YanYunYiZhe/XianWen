@@ -10,6 +10,7 @@ import re
 import socket
 from dataclasses import asdict
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -25,7 +26,12 @@ from xianwen.core import (
 )
 from xianwen.web import model
 from xianwen.web.plugins import PLUGIN_ROOT_ENV
-from xianwen.web.save import SaveFormatError, dump_save, load_save
+from xianwen.web.save import (
+    SaveFormatError,
+    dump_save,
+    load_save,
+    load_save_document,
+)
 
 _PLUGIN_FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "plugins"
 
@@ -304,6 +310,16 @@ def test_save_rejects_credential_in_usage(client: TestClient) -> None:
     assert response.status_code == 400
 
 
+def test_save_allows_token_counter_but_rejects_secret() -> None:
+    payload = json.loads(dump_save(_start_state()))
+    payload["usage"] = {"tokens": 128}
+    assert load_save_document(json.dumps(payload)).usage == {"tokens": 128}
+
+    payload["usage"] = {"tokens": "sk-secret"}
+    with pytest.raises(SaveFormatError):
+        load_save_document(json.dumps(payload))
+
+
 def test_save_rejects_broken_node_structure(client: TestClient) -> None:
     payload = _save_payload(client)
     core = payload["game"]["fields"]["world"]["fields"]["core"]
@@ -570,3 +586,144 @@ def test_model_status_is_visible_without_leaking_key(
             "invalid": "模型输出格式或内容校验未通过",
         }[mode] in response.text
     assert "本局已登记生成内容" in response.text
+
+
+def _start_with_mock_model(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    client_id: str,
+    *,
+    tokens: int = 128,
+) -> str:
+    """带模型会话开新局，返回页面隐藏存档。"""
+    monkeypatch.setenv("XIANWEN_MODEL_API_KEY", "synthetic-key")
+    monkeypatch.setattr(model, "_sessions", {})
+    monkeypatch.setattr(model, "_key_set", {})
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        candidate = json.loads(json.loads(request.content)["messages"][1]["content"])[
+            "candidates"
+        ][0]
+        content = {
+            "seed_id": candidate["seed_id"],
+            "scene_text": "清风拂过山门。",
+            "choices": candidate["choices"],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"total_tokens": tokens},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(content)},
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
+        monkeypatch.setattr(model, "_client", transport)
+        response = client.post(
+            "/game/start",
+            data={"plugin_choice": "1", "client_id": client_id},
+        )
+    assert response.status_code == 200
+    return _hidden(response.text, "save")
+
+
+def test_model_status_reports_active_usage(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client_id = str(uuid4())
+    save = _start_with_mock_model(client, monkeypatch, client_id)
+    assert json.loads(save)["usage"] == {"calls": 1, "tokens": 128}
+
+    response = client.post(
+        "/game/model/status",
+        data={"save": save, "client_id": client_id},
+    )
+    assert response.status_code == 200
+    status = response.json()["status"]
+    assert status["connected"] is True
+    assert status["session_state"] == "active"
+    assert status["key_source"] == "env"
+    assert status["calls"] == 1
+    assert status["tokens"] == 128
+    assert status["exhausted"] is False
+    assert "synthetic-key" not in response.text
+
+
+def test_model_status_requires_valid_client_id(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model, "_sessions", {})
+    save = dump_save(_start_state())
+
+    missing = client.post("/game/model/status", data={"save": save})
+    assert missing.status_code == 400
+    assert missing.json()["code"] == "invalid_request"
+
+    invalid = client.post(
+        "/game/model/status",
+        data={"save": save, "client_id": "not-a-uuid"},
+    )
+    assert invalid.status_code == 400
+    assert invalid.json()["code"] == "invalid_request"
+
+
+def test_model_status_rejects_broken_save(client: TestClient) -> None:
+    response = client.post(
+        "/game/model/status",
+        data={"save": "{not json}", "client_id": str(uuid4())},
+    )
+    assert response.status_code == 400
+    assert response.json()["code"] == "invalid_save"
+
+
+def test_model_status_expired_after_session_loss(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client_id = str(uuid4())
+    save = _start_with_mock_model(client, monkeypatch, client_id)
+    monkeypatch.setattr(model, "_sessions", {})
+
+    response = client.post(
+        "/game/model/status",
+        data={"save": save, "client_id": client_id},
+    )
+    status = response.json()["status"]
+    assert status["connected"] is False
+    assert status["session_state"] == "expired"
+    assert "会话已失效" in status["notice"]
+
+
+def test_model_status_absent_without_session_or_usage(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model, "_sessions", {})
+    monkeypatch.setattr(model, "_key_set", {})
+    response = client.post(
+        "/game/model/status",
+        data={"save": dump_save(_start_state()), "client_id": str(uuid4())},
+    )
+    status = response.json()["status"]
+    assert status["connected"] is False
+    assert status["session_state"] == "absent"
+    assert status["calls"] == 0
+
+
+def test_model_status_isolated_by_client_id(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = str(uuid4())
+    save = _start_with_mock_model(client, monkeypatch, owner)
+
+    response = client.post(
+        "/game/model/status",
+        data={"save": save, "client_id": str(uuid4())},
+    )
+    status = response.json()["status"]
+    assert status["connected"] is False
+    assert status["session_state"] == "expired"
+    assert status["calls"] == 1
