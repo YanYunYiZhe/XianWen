@@ -521,6 +521,49 @@ blockquote {
   color: var(--ink);
 }
 
+.settings-body {
+  display: grid;
+  gap: 10px;
+  padding: 16px 20px 20px;
+}
+
+.muted.is-error {
+  color: #8c2f2f;
+}
+
+.settings-section {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.settings-section h3 {
+  margin-bottom: 6px;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  color: var(--ink-soft);
+}
+
+.settings-list {
+  margin: 0;
+}
+
+.settings-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.settings-row dt {
+  color: var(--ink-soft);
+}
+
+.settings-row dd {
+  margin: 0;
+}
+
 .entries {
   margin: 0;
   padding: 8px 20px 18px;

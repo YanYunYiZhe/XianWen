@@ -1,4 +1,5 @@
 const SAVE_KEY = "xianwen.save";
+const CLIENT_KEY = "xianwen.client_id";
 const SAVE_SCHEMA_VERSION = 3;
 
 function readSave() {
@@ -51,7 +52,76 @@ function saveVersion(raw) {
   }
 }
 
+function isUuid(value) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+function newClientId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return (
+    hex.slice(0, 8) +
+    "-" +
+    hex.slice(8, 12) +
+    "-" +
+    hex.slice(12, 16) +
+    "-" +
+    hex.slice(16, 20) +
+    "-" +
+    hex.slice(20)
+  );
+}
+
+function ensureClientId() {
+  try {
+    const stored = localStorage.getItem(CLIENT_KEY);
+    if (stored && isUuid(stored)) {
+      return stored;
+    }
+  } catch (error) {
+    // 浏览器禁用存储时仍使用本次会话内生成的标识。
+  }
+  const generated = newClientId();
+  try {
+    localStorage.setItem(CLIENT_KEY, generated);
+  } catch (error) {
+    // 同上。
+  }
+  return generated;
+}
+
+function injectClientId() {
+  const clientId = ensureClientId();
+  document.querySelectorAll("form").forEach((form) => {
+    if ((form.method || "").toLowerCase() !== "post") {
+      return;
+    }
+    if (form.querySelector('input[name="client_id"]')) {
+      return;
+    }
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "client_id";
+    input.value = clientId;
+    form.appendChild(input);
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  injectClientId();
+
   const holder = document.getElementById("save-data");
   if (holder) {
     // 旧页面（如刷新前的面板）可能带着更早的存档，不能覆盖浏览器里的新进度；
@@ -142,7 +212,100 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     }
   }
+
+  const modelDialog = document.getElementById("model-settings-dialog");
+  const modelOpen = document.getElementById("model-settings-open");
+  const modelClose = document.getElementById("model-settings-close");
+  const modelRefresh = document.getElementById("model-status-refresh");
+  if (modelDialog && modelOpen) {
+    modelOpen.addEventListener("click", () => {
+      modelDialog.showModal();
+      loadModelStatus();
+    });
+    if (modelClose) {
+      modelClose.addEventListener("click", () => modelDialog.close());
+    }
+    modelDialog.addEventListener("click", (event) => {
+      if (event.target === modelDialog) {
+        modelDialog.close();
+      }
+    });
+    if (modelRefresh) {
+      modelRefresh.addEventListener("click", loadModelStatus);
+    }
+  }
 });
+
+async function loadModelStatus() {
+  const holder = document.getElementById("save-data");
+  const summary = document.getElementById("model-status-summary");
+  if (summary) {
+    summary.textContent = "正在读取模型状态……";
+    summary.classList.remove("is-error");
+  }
+  try {
+    const body = new URLSearchParams({
+      save: holder ? holder.value : "",
+      client_id: ensureClientId(),
+    });
+    const response = await fetch("/game/model/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+    const data = await response.json();
+    if (!data || data.ok !== true) {
+      showModelStatusError((data && data.message) || "模型状态读取失败。");
+      return;
+    }
+    renderModelStatus(data.status);
+  } catch (error) {
+    showModelStatusError("网络异常，未能读取模型状态。");
+  }
+}
+
+function renderModelStatus(status) {
+  if (!status) {
+    showModelStatusError("模型状态为空。");
+    return;
+  }
+  const sessionLabels = { active: "可用", expired: "已失效", absent: "未建立" };
+  const keyLabels = { session: "玩家输入", env: "服务端环境变量", none: "未配置" };
+  setModelText("model-connected", status.connected ? "可用" : "无");
+  setModelText("model-session-state", sessionLabels[status.session_state] || status.session_state);
+  setModelText("model-key-source", keyLabels[status.key_source] || status.key_source);
+  setModelText("model-calls", status.calls + " / " + status.call_limit);
+  setModelText(
+    "model-tokens",
+    status.tokens + " / " + status.token_limit + (status.warning ? "（接近预算）" : "")
+  );
+  setModelText("model-budget", status.exhausted ? "已耗尽" : "正常");
+  const summary = document.getElementById("model-status-summary");
+  if (summary) {
+    summary.textContent = status.notice || (status.connected ? "本局模型会话可用。" : "当前使用后备文本。");
+    summary.classList.toggle("is-error", Boolean(status.exhausted));
+  }
+  const error = document.getElementById("model-last-error");
+  if (error) {
+    error.textContent = status.last_error ? "最近错误：" + status.last_error : "";
+    error.hidden = !status.last_error;
+  }
+}
+
+function showModelStatusError(message) {
+  const summary = document.getElementById("model-status-summary");
+  if (summary) {
+    summary.textContent = message;
+    summary.classList.add("is-error");
+  }
+}
+
+function setModelText(id, text) {
+  const node = document.getElementById(id);
+  if (node) {
+    node.textContent = text;
+  }
+}
 
 async function submitPanelAction(panel, button) {
   const saveHolder = document.getElementById("save-data");
