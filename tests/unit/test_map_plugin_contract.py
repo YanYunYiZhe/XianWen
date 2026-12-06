@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from xianwen.core import ENDING_INITIATED, prepare_turn, start_new_game
+from xianwen.core import ENDING_INITIATED, GameState, prepare_turn, start_new_game
 from xianwen.core.events import map_travel
 from xianwen.core.state.world_state import (
     apply_state_transition,
@@ -238,6 +238,26 @@ def test_move_reports_map_unavailable_when_port_has_no_entry(tmp_path: Path) -> 
         execute_map_move(_registry(tmp_path), state, _request(state), move=missing)
 
     assert caught.value.code == "map_unavailable"
+    assert state.player.location_id == "base.village"
+
+
+def test_core_move_signature_failure_is_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write_map_plugin(tmp_path)
+    state = start_new_game()
+
+    def incompatible_signature(state: GameState, target_location_id: str) -> None:
+        raise AssertionError("the incompatible function body should not run")
+
+    monkeypatch.setattr(map_travel, "move_player", incompatible_signature)
+
+    with pytest.raises(MapMoveError) as caught:
+        execute_map_move(_registry(tmp_path), state, _request(state))
+
+    assert caught.value.code == "move_failed"
+    assert "map_travel.move_player" in caplog.text
+    assert "expected_version" in caplog.text
     assert state.player.location_id == "base.village"
 
 
