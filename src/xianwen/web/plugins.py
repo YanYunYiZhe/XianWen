@@ -13,6 +13,8 @@ from pathlib import Path
 from xianwen.core import BASE_SEEDS, SeedEvent
 from xianwen.core.events.seed import seed_fingerprint
 from xianwen.core.state.game_state import GameState
+from xianwen.core.state.plugin_characters import register_plugin_characters
+from xianwen.core.state.world_state import CharacterRecord
 from xianwen.plugins import (
     LoadedSeedPlugin,
     PluginConfigError,
@@ -251,3 +253,24 @@ def locked_plugin_error(
     if state.pending.seed_fingerprint != seed_fingerprint(seed):
         return "当前事件的插件内容已改变，请恢复锁定时的插件后继续。"
     return None
+
+
+def register_available_characters(
+    state: GameState, stored: Mapping[str, PluginMeta]
+) -> GameState:
+    """年度准备前补登记本局兼容插件的公开人物；已锁定回合保持原样。"""
+    if state.pending is not None or state.ended:
+        return state
+    registry = load_registry(enabled=stored)
+    available = compatible_ids(registry, stored, state)
+    for plugin in registry.plugins:
+        if plugin.id in available and plugin.person is not None:
+            state = register_plugin_characters(
+                state,
+                plugin.id,
+                tuple(
+                    CharacterRecord(p.id, p.name, p.subtitle)
+                    for p in plugin.person.people.characters
+                ),
+            )
+    return state

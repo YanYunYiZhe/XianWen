@@ -54,6 +54,7 @@ from xianwen.web.plugins import (
     locked_plugin_error,
     plugin_config_error,
     plugin_options,
+    register_available_characters,
     visible_entries,
 )
 from xianwen.web.save import (
@@ -117,7 +118,7 @@ async def start_game(
     registry = load_registry(enabled=_selected_plugins(form))
     plugins = _plugin_meta(registry)
     client = normalize_client_id(client_id) or ""
-    state = start_web_game(client)
+    state = register_available_characters(start_web_game(client), plugins)
     seeds = collect_turn_seeds(state, plugins)
     state = await run_in_threadpool(prepare_web_turn, state, seeds, client)
     usage = usage_snapshot(state, client)
@@ -236,6 +237,7 @@ def next_turn(
                 client_id=client,
                 usage=usage,
             )
+        state = register_available_characters(state, loaded.plugins)
         state = prepare_web_turn(state, seeds, client, usage=loaded.usage)
         usage = usage_snapshot(state, client, loaded.usage)
     except GameEndedError:
@@ -675,15 +677,12 @@ def _seen_locations(state: GameState) -> tuple[str, ...]:
 
 
 def _seen_characters(state: GameState, registry: SeedPluginRegistry) -> tuple[str, ...]:
-    """已见人物：事件簿出场人物加核心已登记人物，名称优先取核心与插件声明。"""
+    """已见人物：事件簿出场人物与旧档互动证据，名称优先取核心与插件声明。"""
     ids: list[str] = []
     for entry in state.chronicle:
         for character_id in entry.involved_character_ids:
             if character_id not in ids:
                 ids.append(character_id)
-    for character in state.world.dynamic.characters:
-        if character.id not in ids:
-            ids.append(character.id)
     names = {
         character.id: character.name for character in state.world.dynamic.characters
     }

@@ -451,6 +451,26 @@ def test_seen_characters_prefers_registered_name() -> None:
     )
     state = replace(state, world=replace(state.world, dynamic=dynamic))
 
+    assert _seen_characters(state, SeedPluginRegistry()) == ()
+    from xianwen.core import ChronicleEntry
+
+    state = replace(
+        state,
+        chronicle=(
+            ChronicleEntry(
+                id="seen",
+                turn=1,
+                year=1,
+                event_id="base.talk",
+                choice_id="talk",
+                location_id=state.player.location_id,
+                involved_character_ids=("base.ferryman",),
+                summary="交谈。",
+                applied_effects=(),
+                summary_source="fallback",
+            ),
+        ),
+    )
     assert _seen_characters(state, SeedPluginRegistry()) == ("渡口老张",)
 
 
