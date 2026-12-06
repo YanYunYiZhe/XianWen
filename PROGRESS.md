@@ -2,6 +2,7 @@
 - 集成基线 `origin/develop` `084a519`（#33/#34/#35/#36/#37/#39/#42/#43/#47/#48/#49 已合），地图契约 #46 本次并入。
 - 地图插件可以只有 `plugin.toml` + `ui.json`：没有 `events.toml`、没有 `people.json` 也能加载并进导航（`list_plugin_entries`）。
 - 地图面板只读核心 `get_map_view`；移动只走 `plugins/map_host.py::core_move_player`，按 `move_player(state, target_location_id, *, expected_version)` 调用并取 `MapMoveResult.state`，平台只做前置复核与结果契约校验。
+- 地图核心调用发生类型错误时写宿主诊断日志，响应继续使用 `move_failed`。
 - 阿岚旧版 `herb_talk` 锁定存档的指纹升级回归已补（#48）：升级后 409 保留原状态，恢复旧插件结算后再升级可继续。
 - 人物登记、行动原子留痕、候选摘要优先级与诊断异常隔离保持不变。
 - 本地全量 pytest、Ruff、mypy 退出码均为 0；样例 `examples/map-example/` 可直接复制进 `plugins/`。

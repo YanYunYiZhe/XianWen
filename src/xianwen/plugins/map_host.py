@@ -14,12 +14,13 @@
 
 from __future__ import annotations
 
+import logging
+
 from xianwen.core.events import map_travel
 from xianwen.core.events.map_travel import MapView
 from xianwen.core.state.game_state import GameState
 
-CORE_VIEW_NAME = "get_map_view"
-CORE_MOVE_NAME = "move_player"
+_logger = logging.getLogger(__name__)
 
 
 class MapHostUnavailable(RuntimeError):
@@ -38,7 +39,11 @@ def core_move_player(
     state: GameState, *, target_location_id: str, expected_version: int
 ) -> GameState:
     """调用核心 ``move_player`` 并返回新快照；不在这里做任何状态修补。"""
-    result = map_travel.move_player(
-        state, target_location_id, expected_version=expected_version
-    )
+    try:
+        result = map_travel.move_player(
+            state, target_location_id, expected_version=expected_version
+        )
+    except TypeError:
+        _logger.exception("Core map call failed: map_travel.move_player")
+        raise
     return result.state
