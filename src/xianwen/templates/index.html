@@ -14,6 +14,12 @@
   <p class="alert" role="alert">{{ plugin_error }}</p>
   {% endif %}
   <form method="post" action="/game/start">
+    <label class="key-field">
+      <span>模型 API Key（可选）</span>
+      <input type="password" name="api_key" autocomplete="new-password"
+             placeholder="留空则使用服务端配置" />
+    </label>
+    <p class="muted">Key 仅用于建立本局模型会话，不会写入存档。</p>
     {% if plugin_options %}
     <fieldset class="plugin-choice">
       <legend>本局启用的插件</legend>

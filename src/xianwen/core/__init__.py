@@ -12,6 +12,7 @@ from xianwen.core.events.base_content import (
     FORESHADOW_PAYOFF_ID,
 )
 from xianwen.core.events.chronicle_text import build_fallback_summary
+from xianwen.core.events.context import WorldNarrativeContext, build_world_context
 from xianwen.core.events.endings import (
     ENDING_INITIATED,
     ENDING_MUNDANE,
@@ -26,6 +27,14 @@ from xianwen.core.events.foreshadow import (
     certify_foreshadow,
     select_due_foreshadows,
     select_payoff_seed,
+)
+from xianwen.core.events.map_travel import (
+    InvalidMapMoveError,
+    MapLocation,
+    MapMoveResult,
+    MapView,
+    get_map_view,
+    move_player,
 )
 from xianwen.core.events.narrative import (
     InvalidNarrativeDraftError,
@@ -63,7 +72,7 @@ from xianwen.core.events.submit import (
     PendingTurnMismatchError,
     submit_choice,
 )
-from xianwen.core.events.turn_generator import TurnGenerator
+from xianwen.core.events.turn_generator import TurnGenerator, WorldContextReceiver
 from xianwen.core.generation.commit import (
     EmptyGeneratedContentError,
     GeneratedContentConflictError,
@@ -152,6 +161,9 @@ from xianwen.core.state.world_state import (
 )
 
 __all__ = [
+    "WorldNarrativeContext",
+    "WorldContextReceiver",
+    "build_world_context",
     # 第一阶段兼容接口
     "Choice",
     "ChoiceEffect",
@@ -239,6 +251,12 @@ __all__ = [
     "render_fallback_event",
     "select_candidate_seeds",
     "start_new_game",
+    "InvalidMapMoveError",
+    "MapLocation",
+    "MapMoveResult",
+    "MapView",
+    "get_map_view",
+    "move_player",
     "submit_choice",
     "validate_narrative_draft",
     # 新种子回合

@@ -53,6 +53,10 @@ def test_base_library_lists_the_scheduled_seeds() -> None:
         "base.tide.surge",
         "base.tide.return",
         "base.tide.ebb",
+        "base.village_rope",
+        "base.breathing_refinement",
+        "base.realm_stone_echo",
+        "base.tide_silt",
     ]
     for seed in BASE_SEEDS:
         assert 2 <= len(seed.choices) <= 4

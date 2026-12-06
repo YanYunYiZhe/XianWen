@@ -1,6 +1,6 @@
 """当前正在等待玩家选择的回合。
 
-该结构只保存展示文字和锁定的事件 ID。规则效果仍在对应 SeedEvent 中。
+该结构保存展示文字、锁定 ID、来源与内容指纹。规则效果仍在可信 SeedEvent 中。
 放在 state 包内，避免 GameState 依赖 events。
 """
 
@@ -26,3 +26,5 @@ class PendingTurn:
     prepared_version: int  # 锁定时的状态版本，提交选择时必须核对
     due_foreshadow_ids: tuple[str, ...] = ()  # 这一回必须结清的伏笔 ID
     payoff_seed_id: str | None = None  # 这一回的回收事件；没有到期伏笔时为空
+    source_plugin_id: str | None = None  # 锁定时可信种子的来源
+    seed_fingerprint: str | None = None  # 锁定时内容指纹，不含可执行效果

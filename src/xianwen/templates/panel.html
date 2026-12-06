@@ -4,7 +4,7 @@
 {% block body_class %}page-game{% endblock %}
 
 {% block topnav %}
-<a class="nav-link" href="/">游历</a>
+<a class="nav-link" href="/">首页</a>
 <button class="nav-link" type="button" id="chronicle-open">事件簿</button>
 {% for entry in plugin_entries %}
 <form class="nav-form" method="post" action="/game/panel">
@@ -23,10 +23,10 @@
     <div class="avatar" aria-hidden="true">散</div>
     <p class="identity">{{ state.player.identity }}</p>
     <dl class="stats">
-      <div><dt>修为</dt><dd>{{ state.player.cultivation }}</dd></div>
-      <div><dt>境界</dt><dd>{{ state.player.realm }}</dd></div>
-      <div><dt>所在</dt><dd>{{ location_name }}</dd></div>
-      <div><dt>此行</dt><dd>第 {{ state.world.core.year }} 年</dd></div>
+      <div><dt>修为</dt><dd data-stat="cultivation">{{ state.player.cultivation }}</dd></div>
+      <div><dt>境界</dt><dd data-stat="realm">{{ state.player.realm }}</dd></div>
+      <div><dt>所在</dt><dd data-stat="location">{{ location_name }}</dd></div>
+      <div><dt>此行</dt><dd data-stat="year">第 {{ state.world.core.year }} 年</dd></div>
     </dl>
     <blockquote>十年修行，一念之间。山雨欲来，灵潮将至。</blockquote>
   </aside>
@@ -41,7 +41,8 @@
       {% if panel_reason %}
       <p class="muted">{{ panel_reason }}</p>
       {% endif %}
-      <p class="muted">基础回合不受影响，可以继续游历。</p>
+      <p class="muted">基础回合不受影响，可以继续当前回合。</p>
+      <p class="muted">本次查询未改动你的存档。</p>
     </section>
     {% else %}
     {% include "_panel.html" %}
@@ -56,7 +57,30 @@
   <aside class="panel region-panel">
     <p class="panel-title">云州见闻</p>
     <p class="region">{{ location_name }}</p>
-    <p class="muted">山雨欲来，灵潮将至。</p>
+    <section class="side-section">
+      <h3>足迹</h3>
+      {% if seen_locations %}
+      <ul class="tags">
+        {% for name in seen_locations %}
+        <li>{{ name }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">尚未离开起点。</p>
+      {% endif %}
+    </section>
+    <section class="side-section">
+      <h3>已见人物</h3>
+      {% if seen_characters %}
+      <ul class="tags">
+        {% for name in seen_characters %}
+        <li>{{ name }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">尚未遇见他人。</p>
+      {% endif %}
+    </section>
   </aside>
 </div>
 {% endblock %}

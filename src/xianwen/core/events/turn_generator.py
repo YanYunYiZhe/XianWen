@@ -3,8 +3,9 @@
 真实模型由 AI 层实现；核心只依赖该协议，失败时自行回退。
 """
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
+from xianwen.core.events.context import WorldNarrativeContext
 from xianwen.core.events.narrative import NarrativeDraft
 from xianwen.core.events.seed import SeedEvent
 from xianwen.core.generation.models import ContentGenerationDraft
@@ -26,3 +27,10 @@ class TurnGenerator(Protocol):
     ) -> ContentGenerationDraft | None:
         """围绕锁定种子提出新地点、人物和事件；无提案时返回 None。"""
         ...
+
+
+@runtime_checkable
+class WorldContextReceiver(Protocol):
+    """可选能力：旧生成器无需实现，核心只提供公开事实投影。"""
+
+    def set_world_context(self, context: WorldNarrativeContext) -> None: ...

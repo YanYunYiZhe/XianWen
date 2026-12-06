@@ -4,7 +4,9 @@
 选项 ID、标准效果、触发条件或后备文本。
 """
 
-from dataclasses import dataclass
+import hashlib
+import json
+from dataclasses import asdict, dataclass
 
 from xianwen.core.state.world_state import StandardEffect
 
@@ -195,3 +197,11 @@ class SeedEvent:
             raise ValueError("seed_event character_ids must be unique")
         if len(set(self.tags)) != len(self.tags):
             raise ValueError("seed_event tags must be unique")
+
+
+def seed_fingerprint(seed: SeedEvent) -> str:
+    """可信种子的内容指纹，不从展示选项反推结算效果。"""
+    encoded = json.dumps(
+        asdict(seed), sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    )
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
