@@ -14,15 +14,10 @@
   <button class="nav-link" type="submit">{{ entry.entry.label }}</button>
 </form>
 {% endfor %}
-<span class="nav-link is-disabled" aria-disabled="true">设置</span>
+<button class="nav-link" type="button" id="model-settings-open">设置</button>
 {% endblock %}
 
 {% block body %}
-<details class="muted"><summary>运行详情</summary>
-<p>{{ model_status }}<br />
-本局已登记生成内容：地点 {{ state.world.dynamic.generated_content.locations | length }} ·
-人物 {{ state.world.dynamic.generated_content.characters | length }} ·
-事件 {{ state.world.dynamic.generated_content.events | length }}</p></details>
 <div class="layout">
   <aside class="panel player-panel">
     <div class="avatar" aria-hidden="true">散</div>
@@ -119,5 +114,35 @@
 
 {% block extra %}
 {% include "_chronicle.html" %}
+<dialog class="sheet" id="model-settings-dialog">
+  <div class="sheet-head">
+    <h2>设置</h2>
+    <button class="sheet-close" type="button" id="model-settings-close" aria-label="关闭">
+      ✕
+    </button>
+  </div>
+  <div class="settings-body">
+    <p class="muted" id="model-status-summary">打开后读取本局模型状态。</p>
+    <dl class="settings-list">
+      <div class="settings-row"><dt>模型会话</dt><dd id="model-connected">—</dd></div>
+      <div class="settings-row"><dt>会话状态</dt><dd id="model-session-state">—</dd></div>
+      <div class="settings-row"><dt>Key 来源</dt><dd id="model-key-source">—</dd></div>
+      <div class="settings-row"><dt>调用次数</dt><dd id="model-calls">—</dd></div>
+      <div class="settings-row"><dt>Token 用量</dt><dd id="model-tokens">—</dd></div>
+      <div class="settings-row"><dt>预算</dt><dd id="model-budget">—</dd></div>
+    </dl>
+    <p class="alert" id="model-last-error" hidden></p>
+    <button class="nav-link" type="button" id="model-status-refresh">刷新</button>
+    <section class="settings-section">
+      <h3>运行详情</h3>
+      <p class="muted">{{ model_status }}</p>
+      <p class="muted">
+        本局已登记生成内容：地点 {{ state.world.dynamic.generated_content.locations | length }} ·
+        人物 {{ state.world.dynamic.generated_content.characters | length }} ·
+        事件 {{ state.world.dynamic.generated_content.events | length }}
+      </p>
+    </section>
+  </div>
+</dialog>
 <textarea id="save-data" hidden{% if fresh_game %} data-force-write="1"{% endif %}>{{ save_json }}</textarea>
 {% endblock %}

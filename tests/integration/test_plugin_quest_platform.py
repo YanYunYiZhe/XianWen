@@ -241,7 +241,7 @@ def test_web_relationship_event_prepare_resume_and_settle(
         pytest.fail("relationship event never entered ordinary selection")
     sessions = {}
     if with_model:
-        sessions[state.world.core.world_seed] = SimpleNamespace(
+        sessions[("", state.world.core.world_seed)] = SimpleNamespace(
             generator=MockTurnGenerator(), lock=Lock()
         )
     monkeypatch.setattr(model, "_sessions", sessions)
