@@ -64,11 +64,7 @@
             {% if place.description %}
             <p class="panel-secondary">{{ place.description }}</p>
             {% endif %}
-            {% if place.is_current %}
-            <p class="muted">你在这里。</p>
-            {% elif place.reason %}
-            <p class="muted">{{ place.reason }}</p>
-            {% endif %}
+            <p class="muted map-place-status" data-place-status{% if not place.is_current and not place.reason %} hidden{% endif %}>{% if place.is_current %}你在这里。{% elif place.reason %}{{ place.reason }}{% endif %}</p>
           </div>
           <button type="button"
                   class="panel-action panel-action-primary"
@@ -91,7 +87,7 @@
 
   <aside class="panel region-panel">
     <p class="panel-title">云州见闻</p>
-    <p class="region">{{ location_name }}</p>
+    <p class="region" data-stat="location">{{ location_name }}</p>
     <section class="side-section">
       <h3>足迹</h3>
       {% if seen_locations %}

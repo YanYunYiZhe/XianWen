@@ -435,6 +435,12 @@ function applyPanelView(panel, view) {
         return;
       }
       row.classList.toggle("is-current", Boolean(place.is_current));
+      const status = row.querySelector("[data-place-status]");
+      if (status) {
+        const text = place.is_current ? "你在这里。" : place.reason || "";
+        status.textContent = text;
+        status.hidden = text === "";
+      }
       const button = row.querySelector("button.panel-action");
       if (!button) {
         return;

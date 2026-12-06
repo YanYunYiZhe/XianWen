@@ -30,6 +30,7 @@ from xianwen.core.state.game_state import GameState
 from xianwen.plugins import (
     MapMoveError,
     MapMoveRequest,
+    MapPanel,
     PersonActionRequest,
     PluginActionError,
     PluginPanelError,
@@ -336,21 +337,21 @@ def show_panel(
     try:
         _ensure_compatible(registry, plugin_id, loaded.plugins, state)
         declaration = _find_ui(registry, plugin_id)
-        if declaration.panel.kind == "map_view":
+        if isinstance(declaration.panel, MapPanel):
             map_view = read_map_panel(registry, state, plugin_id, panel_id)
             return _render_map_panel(
                 request,
                 state,
                 loaded.plugins,
                 registry,
-                map_view,
+                _map_web_view(map_view, declaration.panel),
                 usage=loaded.usage,
             )
         snapshot = read_person_panel(registry, state, plugin_id, panel_id)
         view = build_panel_view(declaration.model_dump(), snapshot)
     except PluginPanelError as exc:
         status_code = 400 if exc.code == "action_failed" else 404
-        if declaration is not None and declaration.panel.kind == "map_view":
+        if declaration is not None and isinstance(declaration.panel, MapPanel):
             return _render_map_panel(
                 request,
                 state,
@@ -434,7 +435,7 @@ async def person_action(request: Request) -> JSONResponse:
         _ensure_compatible(registry, plugin_id, loaded.plugins, state)
         declaration = _find_ui(registry, plugin_id)
 
-        if declaration.panel.kind == "map_view":
+        if isinstance(declaration.panel, MapPanel):
             panel_id = body.get("panel_id")
             action_id = body.get("action_id")
             target_id = body.get("target_id")
@@ -446,13 +447,16 @@ async def person_action(request: Request) -> JSONResponse:
                 or type(expected_version) is not int
             ):
                 return _action_error("invalid_request", "行动请求字段不合法。", 400)
-            map_request = MapMoveRequest(
-                plugin_id=plugin_id,
-                panel_id=panel_id,
-                action_id=action_id,
-                target_location_id=target_id,
-                expected_version=expected_version,
-            )
+            try:
+                map_request = MapMoveRequest(
+                    plugin_id=plugin_id,
+                    panel_id=panel_id,
+                    action_id=action_id,
+                    target_location_id=target_id,
+                    expected_version=expected_version,
+                )
+            except (ValidationError, TypeError, ValueError):
+                return _action_error("invalid_request", "行动请求字段不合法。", 400)
             try:
                 move_result = execute_map_move(registry, state, map_request)
             except MapMoveError as exc:
@@ -461,9 +465,15 @@ async def person_action(request: Request) -> JSONResponse:
                     str(exc),
                     _MAP_ACTION_STATUS.get(exc.code, 400),
                 )
+            try:
+                web_view = _map_web_view(move_result.view, declaration.panel)
+            except PanelViewError:
+                return _action_error(
+                    "action_failed", "面板数据无效，请联系插件作者。", 503
+                )
             return _action_success(
                 move_result.state,
-                move_result.view,
+                web_view,
                 move_result.message,
                 registry,
                 loaded,
@@ -564,6 +574,12 @@ def _ensure_compatible(
     目录缺失和加载失败先按平台层语义定级，避免被统一标成 incompatible；
     名单外插件不拦截，交给平台层给出 not_enabled。
     """
+    if plugin_id not in plugins:
+        raise PluginPanelError(
+            "plugin_unavailable",
+            "本局未启用该插件。",
+            reason="not_enabled",
+        )
     if plugin_id in registry.missing:
         raise PluginPanelError(
             "plugin_unavailable",
@@ -690,6 +706,37 @@ def _render_map_panel(
         },
         status_code=status_code,
     )
+
+
+def _map_web_view(view: dict[str, object], panel: MapPanel) -> dict[str, object]:
+    """按插件声明的自定义键读取投影，再统一成 Web 字段。"""
+    locations = view.get(panel.locations_key)
+    current = view.get(panel.current_key)
+    blocked = view.get(panel.blocked_key)
+    move = view.get("move")
+    if not isinstance(locations, list) or not all(
+        isinstance(row, dict) for row in locations
+    ):
+        raise PanelViewError("地图地点列表无效。")
+    if not isinstance(current, str) or not isinstance(blocked, str):
+        raise PanelViewError("地图当前位置或封锁原因无效。")
+    if not isinstance(move, dict):
+        raise PanelViewError("地图移动声明无效。")
+    for row in locations:
+        if (
+            not isinstance(row.get("id"), str)
+            or not isinstance(row.get("name"), str)
+            or not isinstance(row.get("is_current"), bool)
+            or not isinstance(row.get("can_move_to"), bool)
+            or not isinstance(row.get("reason"), str)
+        ):
+            raise PanelViewError("地图地点行无效。")
+    normalized = dict(view)
+    normalized["locations"] = locations
+    normalized["current_location_id"] = current
+    normalized["blocked_reason"] = blocked
+    normalized["move"] = move
+    return normalized
 
 
 def _map_current_name(view: dict[str, object] | None) -> str:
