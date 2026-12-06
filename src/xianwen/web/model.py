@@ -127,15 +127,21 @@ def prepare_web_turn(
     if state.pending is not None:
         return prepare_turn(state, rng, seeds=seeds)
     slot = (client_id, state.world.core.world_seed)
-    with _sessions_lock:
-        session = _sessions.get(slot)
-    if session is None and client_id:
-        session = _open_env_session(slot, usage)
-    if session is None:
-        return prepare_turn(state, rng, seeds=seeds)
-    with session.lock:
-        _apply_usage_baseline(session.generator, usage)
-        return prepare_turn(state, rng, seeds=seeds, generator=session.generator)
+    while True:
+        with _sessions_lock:
+            session = _sessions.get(slot)
+        if session is None:
+            if not client_id:
+                return prepare_turn(state, rng, seeds=seeds)
+            session = _open_env_session(slot, usage)
+            if session is None:
+                return prepare_turn(state, rng, seeds=seeds)
+        with session.lock:
+            with _sessions_lock:
+                if _sessions.get(slot) is not session:
+                    continue
+            _apply_usage_baseline(session.generator, usage)
+            return prepare_turn(state, rng, seeds=seeds, generator=session.generator)
 
 
 def usage_snapshot(

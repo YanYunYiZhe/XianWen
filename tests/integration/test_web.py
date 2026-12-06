@@ -10,7 +10,7 @@ import re
 import socket
 from dataclasses import asdict
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock, Thread
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -796,6 +796,81 @@ def test_model_key_preserves_existing_usage(
     assert status["calls"] == 5
     assert status["tokens"] == 20
     assert "new-key" not in response.text
+
+
+def test_model_key_counts_in_flight_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """换 Key 时旧会话的在途请求完成后，用量必须计入新会话。"""
+    client_id = str(uuid4())
+    state = start_new_game(world_seed=22)
+    entered = Event()
+    release = Event()
+    errors: list[BaseException] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        assert release.wait(5)
+        candidate = json.loads(json.loads(request.content)["messages"][1]["content"])[
+            "candidates"
+        ][0]
+        content = {
+            "seed_id": candidate["seed_id"],
+            "scene_text": "并发的山风。",
+            "choices": candidate["choices"],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"total_tokens": 64},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": json.dumps(content)},
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as old_client:
+        old = DeepSeekTurnGenerator(old_client, "old-key")
+        monkeypatch.setattr(
+            model,
+            "_sessions",
+            {
+                (client_id, state.world.core.world_seed): SimpleNamespace(
+                    generator=old, lock=Lock()
+                )
+            },
+        )
+        monkeypatch.setattr(model, "_key_set", {})
+
+        def run_prepare() -> None:
+            try:
+                model.prepare_web_turn(state, BASE_SEEDS, client_id)
+            except BaseException as exc:  # noqa: BLE001 - 线程异常需要带回主线程
+                errors.append(exc)
+
+        preparing = Thread(target=run_prepare)
+        preparing.start()
+        assert entered.wait(5), "旧会话请求没有进入在途状态"
+
+        replacing = Thread(
+            target=model.set_model_key, args=(state, client_id, "new-key")
+        )
+        replacing.start()
+        release.set()
+        preparing.join(5)
+        replacing.join(5)
+
+    assert not errors
+    assert not preparing.is_alive()
+    assert not replacing.is_alive()
+    status = model.describe_model_status(state, client_id)
+    assert status.connected is True
+    assert status.key_source == "input"
+    assert status.calls == 1
+    assert status.tokens == 64
 
 
 def test_model_key_and_status_validate_request(
