@@ -722,6 +722,15 @@ def _map_web_view(view: dict[str, object], panel: MapPanel) -> dict[str, object]
         raise PanelViewError("地图当前位置或封锁原因无效。")
     if not isinstance(move, dict):
         raise PanelViewError("地图移动声明无效。")
+    move_id = move.get("id")
+    move_label = move.get("label")
+    if (
+        not isinstance(move_id, str)
+        or not move_id
+        or not isinstance(move_label, str)
+        or not move_label
+    ):
+        raise PanelViewError("地图移动声明缺少 id 或 label。")
     for row in locations:
         if (
             not isinstance(row.get("id"), str)

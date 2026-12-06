@@ -71,7 +71,7 @@
                   data-action="{{ view.move.id }}"
                   data-target="{{ place.id }}"
                   {% if not place.can_move_to or view.blocked_reason %}disabled title="{{ place.reason or view.blocked_reason }}"{% endif %}>
-            {{ view.move.label }}{% if not place.can_move_to and place.reason %}（{{ place.reason }}）{% endif %}
+            {{ view.move.label or "前往" }}{% if not place.can_move_to and place.reason %}（{{ place.reason }}）{% endif %}
           </button>
         </li>
         {% endfor %}
