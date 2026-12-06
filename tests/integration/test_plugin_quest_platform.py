@@ -155,7 +155,7 @@ def test_quest_reward_is_atomic_and_single_use(
         state.pending, prepared_version=updated.world.core.state_version
     )
     assert updated.chronicle[-1].applied_effects[0].amount == 2
-    assert state.chronicle == ()
+    assert [entry.choice_id for entry in state.chronicle] == ["talk", "accept_quest"]
     assert result.view["characters"][0]["quest_status"] == "done"
     assert not result.view["characters"][0]["actions"]["deliver_herb"]["enabled"]
 
@@ -332,3 +332,52 @@ def test_missing_locked_plugin_preserves_save_and_refuses_effects(
     )
     assert response.status_code == 409
     assert _page_state(response.text) == state
+
+
+def test_person_action_registers_public_identity_and_records_encounter(quest_registry):
+    from xianwen.core import build_world_context
+
+    original = start_new_game()
+    changed = execute_person_action(
+        quest_registry, original, _request(original, "talk")
+    ).state
+    context = build_world_context(changed, ())
+    assert context.characters[0].id == PERSON_ID
+    assert context.characters[0].encountered
+    assert context.recent_experiences[-1].character_ids == (PERSON_ID,)
+    assert context.recent_experiences[-1].choice_id == "talk"
+    assert context.recent_experiences[-1].applied_effects == ()
+    assert changed.world.core.state_version == original.world.core.state_version + 1
+    assert changed.world.core.year == original.world.core.year
+    assert original.chronicle == ()
+    restored = load_save(dump_save(changed, {PLUGIN_ID: PluginMeta("1.0.0", "2")}))
+    assert build_world_context(restored, ()) == context
+
+
+def test_host_registration_filters_plugins_and_keeps_locked_turn(
+    quest_registry, monkeypatch
+):
+    from xianwen.core import build_world_context
+    from xianwen.web import plugins as host
+
+    monkeypatch.setattr(host, "load_registry", lambda **kwargs: quest_registry)
+    original = start_new_game()
+    plugin = quest_registry.plugins[0]
+    meta = {PLUGIN_ID: PluginMeta(plugin.version, plugin.api_version)}
+    registered = host.register_available_characters(original, meta)
+    assert registered.world.dynamic.characters[0].id == PERSON_ID
+    assert host.register_available_characters(registered, meta) is registered
+    assert host.register_available_characters(original, {}) is original
+    assert (
+        host.register_available_characters(
+            original, {PLUGIN_ID: PluginMeta(plugin.version, "unsupported")}
+        )
+        is original
+    )
+    seed = replace(plugin.events[0], character_ids=(PERSON_ID,))
+    context = build_world_context(registered, (seed,))
+    assert context.characters[0].encountered is False
+    locked = prepare_turn(original, make_turn_rng(original))
+    assert host.register_available_characters(locked, meta) is locked
+    monkeypatch.setattr(host, "load_registry", lambda **kwargs: SeedPluginRegistry())
+    assert host.register_available_characters(registered, meta) is registered

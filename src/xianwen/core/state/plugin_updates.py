@@ -5,7 +5,9 @@ from dataclasses import replace
 
 from xianwen.core.state.chronicle import ChronicleEntry
 from xianwen.core.state.game_state import GameState
+from xianwen.core.state.plugin_characters import merge_plugin_characters
 from xianwen.core.state.world_state import (
+    CharacterRecord,
     PluginStateRecord,
     StandardEffect,
     StateVersionConflictError,
@@ -33,6 +35,9 @@ def commit_plugin_updates(
     expected_version: int,
     updates: tuple[PluginStateRecord, ...],
     reward: StandardEffect | None = None,
+    character: CharacterRecord | None = None,
+    action_id: str | None = None,
+    action_label: str = "互动",
 ) -> GameState:
     """按键覆盖本插件记录，并生成不推进年度的新快照。
 
@@ -84,13 +89,32 @@ def commit_plugin_updates(
     ):
         raise InvalidPluginStateUpdateError("too many plugin state records")
 
-    new_dynamic = replace(state.world.dynamic, plugin_states=tuple(merged.values()))
+    characters = state.world.dynamic.characters
+    if character is not None:
+        if (
+            not action_id
+            or not action_id.isidentifier()
+            or not action_id.isascii()
+            or not action_label.strip()
+            or len(action_label) > 80
+        ):
+            raise InvalidPluginStateUpdateError("invalid action id")
+        try:
+            characters = merge_plugin_characters(characters, plugin_id, (character,))
+        except ValueError as exc:
+            raise InvalidPluginStateUpdateError("invalid action character") from exc
+    elif action_id is not None:
+        raise InvalidPluginStateUpdateError("action requires a character")
+    new_dynamic = replace(
+        state.world.dynamic, plugin_states=tuple(merged.values()), characters=characters
+    )
     player = state.player
     chronicle = state.chronicle
     effects: tuple[StandardEffect, ...] = ()
     if reward is not None:
         player = replace(player, cultivation=player.cultivation + reward_amount)
         effects = (reward,)
+    if reward is not None or character is not None:
         event_id = f"plugin-action.{plugin_id}"
         chronicle = (
             *chronicle,
@@ -99,10 +123,15 @@ def commit_plugin_updates(
                 turn=state.world.core.turn,
                 year=state.world.core.year,
                 event_id=event_id,
-                choice_id="reward",
+                choice_id=action_id or "reward",
                 location_id=player.location_id,
-                involved_character_ids=(),
-                summary=f"获得修为 +{reward_amount}。",
+                involved_character_ids=(character.id,) if character is not None else (),
+                summary=(
+                    f"与{character.name}完成{action_label}。"
+                    if character is not None
+                    else ""
+                )
+                + (f"获得修为 +{reward_amount}。" if reward is not None else ""),
                 applied_effects=effects,
                 summary_source="fallback",
             ),
