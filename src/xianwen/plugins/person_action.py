@@ -169,7 +169,7 @@ def execute_person_action(
                 button.label[:80]
                 for button in require_person_panel(
                     registry, request.plugin_id, request.panel_id
-                ).ui.panel.actions
+                ).panel.actions
                 if button.id == request.action_id
             ),
         )

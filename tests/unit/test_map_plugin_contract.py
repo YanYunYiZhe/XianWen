@@ -9,11 +9,13 @@ from typing import Any
 import pytest
 
 from xianwen.core import ENDING_INITIATED, prepare_turn, start_new_game
+from xianwen.core.events import map_travel
 from xianwen.core.state.world_state import (
     apply_state_transition,
     build_state_transition,
 )
 from xianwen.plugins import (
+    MapHostUnavailable,
     MapMoveError,
     MapMoveRequest,
     PluginPanelError,
@@ -224,17 +226,16 @@ def test_move_is_refused_after_ending_and_during_pending(tmp_path: Path) -> None
     assert waiting.value.code == "turn_pending"
 
 
-def test_move_without_core_entry_reports_map_unavailable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from xianwen import core as core_package
-
-    monkeypatch.delattr(core_package, "move_player", raising=False)
+def test_move_reports_map_unavailable_when_port_has_no_entry(tmp_path: Path) -> None:
+    """核心接口缺失由注入端口表达；默认端口已直连核心，不会走到这里。"""
     _write_map_plugin(tmp_path)
     state = start_new_game()
 
+    def missing(state: Any, *, target_location_id: str, expected_version: int) -> Any:
+        raise MapHostUnavailable("核心尚未提供 move_player")
+
     with pytest.raises(MapMoveError) as caught:
-        execute_map_move(_registry(tmp_path), state, _request(state))
+        execute_map_move(_registry(tmp_path), state, _request(state), move=missing)
 
     assert caught.value.code == "map_unavailable"
     assert state.player.location_id == "base.village"
@@ -372,8 +373,6 @@ def test_core_map_interface_is_used_when_present(
     """按 PR39 的真实形状验证接缝：位置参数 + MapMoveResult。"""
     from types import SimpleNamespace
 
-    from xianwen import core as core_package
-
     _write_map_plugin(tmp_path)
     registry = _registry(tmp_path)
     state = start_new_game()
@@ -409,8 +408,8 @@ def test_core_map_interface_is_used_when_present(
             target_location_id=target_location_id,
         )
 
-    monkeypatch.setattr(core_package, "get_map_view", fake_view, raising=False)
-    monkeypatch.setattr(core_package, "move_player", fake_move, raising=False)
+    monkeypatch.setattr(map_travel, "get_map_view", fake_view)
+    monkeypatch.setattr(map_travel, "move_player", fake_move)
 
     view = read_map_panel(registry, state, _PLUGIN_ID, _PANEL_ID)
     assert view["current_location_id"] == "base.village"
@@ -421,6 +420,34 @@ def test_core_map_interface_is_used_when_present(
     assert calls == [("base.secret_realm", state.world.core.state_version)]
     assert result.state.player.location_id == "base.secret_realm"
     assert result.view["current_location_id"] == "base.secret_realm"
+
+
+def test_blocked_text_matches_core_word_for_word() -> None:
+    """平台上只剩整块封锁文案；必须与核心逐字一致，否则两边各说一套。"""
+    from xianwen.plugins.map_panel import (
+        ENDED_REASON,
+        PENDING_REASON,
+        SAME_LOCATION_REASON,
+        move_blocked_reason,
+    )
+
+    ended = replace(start_new_game(), ended=True, ending_id=ENDING_INITIATED)
+    ended_view = map_travel.get_map_view(ended)
+    assert move_blocked_reason(ended) == ENDED_REASON
+    assert {item.unavailable_reason for item in ended_view.locations} == {ENDED_REASON}
+
+    pending = prepare_turn(start_new_game(), Random(0))
+    pending_view = map_travel.get_map_view(pending)
+    assert move_blocked_reason(pending) == PENDING_REASON
+    assert {item.unavailable_reason for item in pending_view.locations} == {
+        PENDING_REASON
+    }
+
+    current = start_new_game()
+    here = next(
+        item for item in map_travel.get_map_view(current).locations if item.is_current
+    )
+    assert here.unavailable_reason == SAME_LOCATION_REASON
 
 
 def test_existing_person_and_event_plugins_still_load() -> None:
