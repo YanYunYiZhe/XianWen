@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}仙闻 · {{ view.title if view else "舆图" }}{% endblock %}
+{% block body_class %}page-game{% endblock %}
+
+{% block topnav %}
+<a class="nav-link" href="/">首页</a>
+<button class="nav-link" type="button" id="chronicle-open">事件簿</button>
+{% set active_plugin = view.plugin_id if view else "" %}
+{% for entry in plugin_entries %}
+<form class="nav-form" method="post" action="/game/panel">
+  <input type="hidden" name="save" value="{{ save_json }}" />
+  <input type="hidden" name="plugin_id" value="{{ entry.plugin_id }}" />
+  <input type="hidden" name="panel_id" value="{{ entry.panel.id }}" />
+  <button class="nav-link{% if entry.plugin_id == active_plugin %} is-active{% endif %}" type="submit">{{ entry.entry.label }}</button>
+</form>
+{% endfor %}
+<span class="nav-link is-disabled" aria-disabled="true">设置</span>
+{% endblock %}
+
+{% block body %}
+<div class="layout">
+  <aside class="panel player-panel">
+    <div class="avatar" aria-hidden="true">散</div>
+    <p class="identity">{{ state.player.identity }}</p>
+    <dl class="stats">
+      <div><dt>修为</dt><dd data-stat="cultivation">{{ state.player.cultivation }}</dd></div>
+      <div><dt>境界</dt><dd data-stat="realm">{{ state.player.realm }}</dd></div>
+      <div><dt>所在</dt><dd data-stat="location">{{ location_name }}</dd></div>
+      <div><dt>此行</dt><dd data-stat="year">第 {{ state.world.core.year }} 年</dd></div>
+    </dl>
+    <blockquote>十年修行，一念之间。山雨欲来，灵潮将至。</blockquote>
+  </aside>
+
+  <main class="round-panel">
+    {% if panel_error %}
+    <section class="panel plugin-panel">
+      <header class="panel-head">
+        <h2>舆图</h2>
+      </header>
+      <p class="alert" role="alert">{{ panel_error }}</p>
+      {% if panel_reason %}
+      <p class="muted">{{ panel_reason }}</p>
+      {% endif %}
+      <p class="muted">基础回合不受影响，可以继续当前回合。</p>
+      <p class="muted">本次查询未改动你的存档。</p>
+    </section>
+    {% else %}
+    <section class="panel map-panel" data-plugin="{{ view.plugin_id }}"
+             data-panel="{{ view.panel_id }}" data-expected="{{ view.state_version }}"
+             data-source="map">
+      <header class="panel-head">
+        <h2>{{ view.title }}</h2>
+        <span class="panel-version">第 {{ view.state_version }} 版</span>
+      </header>
+      <p class="panel-message" hidden></p>
+      <p class="alert map-blocked" role="status"{% if not view.blocked_reason %} hidden{% endif %}>{{ view.blocked_reason }}</p>
+      <p class="map-current">当前位置：<strong data-map-current>{{ current_name }}</strong></p>
+
+      <ul class="map-list">
+        {% for place in view.locations %}
+        <li class="map-place{% if place.is_current %} is-current{% endif %}" data-location="{{ place.id }}">
+          <div class="map-place-text">
+            <p class="panel-primary">{{ place.name }}</p>
+            {% if place.description %}
+            <p class="panel-secondary">{{ place.description }}</p>
+            {% endif %}
+            {% if place.is_current %}
+            <p class="muted">你在这里。</p>
+            {% elif place.reason %}
+            <p class="muted">{{ place.reason }}</p>
+            {% endif %}
+          </div>
+          <button type="button"
+                  class="panel-action panel-action-primary"
+                  data-action="{{ view.move.id }}"
+                  data-target="{{ place.id }}"
+                  {% if not place.can_move_to or view.blocked_reason %}disabled title="{{ place.reason or view.blocked_reason }}"{% endif %}>
+            {{ view.move.label }}{% if not place.can_move_to and place.reason %}（{{ place.reason }}）{% endif %}
+          </button>
+        </li>
+        {% endfor %}
+      </ul>
+
+      <form method="post" action="/game/resume">
+        <input type="hidden" name="save" value="{{ save_json }}" />
+        <button class="btn" type="submit">回到当前回合</button>
+      </form>
+    </section>
+    {% endif %}
+  </main>
+
+  <aside class="panel region-panel">
+    <p class="panel-title">云州见闻</p>
+    <p class="region">{{ location_name }}</p>
+    <section class="side-section">
+      <h3>足迹</h3>
+      {% if seen_locations %}
+      <ul class="tags">
+        {% for name in seen_locations %}
+        <li>{{ name }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">尚未离开起点。</p>
+      {% endif %}
+    </section>
+    <section class="side-section">
+      <h3>已见人物</h3>
+      {% if seen_characters %}
+      <ul class="tags">
+        {% for name in seen_characters %}
+        <li>{{ name }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">尚未遇见他人。</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}
+
+{% block extra %}
+{% include "_chronicle.html" %}
+<textarea id="save-data" hidden>{{ save_json }}</textarea>
+{% endblock %}
