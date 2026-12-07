@@ -273,7 +273,15 @@ def test_generated_event_enters_next_turn_pool_and_can_be_submitted() -> None:
     record = after_submit.world.dynamic.generated_content.events[0]
     restored = seed_event_from_generated_record(record)
     assert restored.id == "gen.event.1.1"
-    assert restored.location_ids == ("base.village",)
+    assert restored.location_ids == ("gen.location.1.1",)
+
+    from xianwen.core import move_player
+
+    after_submit = move_player(
+        after_submit,
+        "gen.location.1.1",
+        expected_version=after_submit.world.core.state_version,
+    ).state
 
     next_turn = prepare_turn(
         after_submit,

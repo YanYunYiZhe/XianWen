@@ -101,6 +101,13 @@ def test_generated_event_not_owned_by_plugin_named_gen(monkeypatch, client):
         initial.pending.prepared_version,
         seeds=(seed,),
     ).state
+    from xianwen.core import move_player
+
+    initial = move_player(
+        initial,
+        "gen.location.1.1",
+        expected_version=initial.world.core.state_version,
+    ).state
     state = prepare_turn(initial, Random(0), seeds=())
     assert state.pending.seed_id.startswith("gen.event.")
     saved = dump_save(state, {"gen": PluginMeta("1.0", "2")})
