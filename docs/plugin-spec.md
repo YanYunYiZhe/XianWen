@@ -204,6 +204,12 @@ v2 把同一套目录编译成新种子回合的 `SeedEvent`，供 `prepare_turn
 另外：`required_state` 只认 `min_year / max_year / min_cultivation / max_cultivation /
 required_flags / forbidden_flags`，**读不到插件自己的状态字段**（好感、任务进度等）。
 要用好感或任务进度做门控，目前只能走人物行动的前置条件，事件侧没有这个能力。
+`location_ids` 只能写**静态地点 ID**（基础地点，或开局前登记的插件地点）。核心会在本局运行时
+生成地点（形如 `gen.location.1.1`），这些 ID 生成前不存在，插件声明里写不出来，也不会匹配——
+想让事件只在自己设计的地点出现，就把 `location_ids` 写全。反过来，`location_ids` **留空等于
+不限地点**：空 `location_ids` 的事件在生成地点同样进候选，并且一旦它合格，核心那条
+「该地没有合格候选就原地歇息 / 返村」的退路（`base.travel_rest`）就不会补位。
+边界用例见 `tests/integration/test_plugin_generated_location_boundary.py`。
 
 ```toml
 [plugin]
