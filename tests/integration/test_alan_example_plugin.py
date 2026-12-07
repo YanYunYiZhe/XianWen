@@ -432,3 +432,14 @@ def test_final_bond_farewell_branch_pays_less():
         seeds=(seed,),
     )
     assert result.state.player.cultivation == before + 1
+
+def test_every_alan_event_declares_the_character(registry):
+    """内容不变量：每个涉及阿岚的事件都要声明 character_ids。
+
+    `character_ids` 是人物进入 AI 世界摘要的唯一入口，漏写不会报错，
+    只会让模型写出的场景里没有这个人，而人物面板照常显示。
+    """
+    plugin = _plugin(registry)
+    assert plugin.events
+    for event in plugin.events:
+        assert event.character_ids == ("alan-example.alan",), event.id

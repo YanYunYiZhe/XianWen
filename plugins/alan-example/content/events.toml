@@ -28,6 +28,7 @@ category = "social"
 weight = 3
 tags = ["alan", "trust", "bond"]
 location_ids = ["base.village"]
+character_ids = ["alan-example.alan"]
 
 [[events.choices]]
 id = "accept_teaching"
