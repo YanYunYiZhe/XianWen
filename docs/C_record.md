@@ -71,10 +71,10 @@ uv run pytest
   ②`register_plugin_characters` 在已有 pending 时仍改写 `prepared_version`，建议 early-return。
 - #51（地图 Web 接线）：**APPROVE**，附两条 P3 —— ①`_map_web_view` 未校验 `move.id/label`；②`not_enabled` 返回 404；
   并用浏览器走通「开局 → 舆图 → 封锁态 → 结算 → 前往 → 原地刷新 → 人物面板 → 回到回合」全链路。
-#45 合并后把「地图插件进默认名单」的两处改动与 436 passed 结果贴进评论，D 采纳为 #53。
-#56（生成地点退路，合入后复核）：插件作者视角确认插件事件不越界、生成地点回合可结算、核心 `base.travel_rest` 退路成立；
-附两条 P3 —— ①插件事件 `location_ids` 留空会顶掉核心退路，契约没写；②`_resolve_event_locations` 是「当前回合地点优先」，
-PR 说明写的却是「继承来源限制」。详见 #56 评论。
+- #45：合并后把「地图插件进默认名单」的两处改动与 436 passed 结果贴进评论，D 采纳为 #53。
+- #56（生成地点退路，合入后复核）：插件作者视角确认插件事件不越界、生成地点回合可结算、核心 `base.travel_rest` 退路成立；
+  附两条 P3 —— ①插件事件 `location_ids` 留空会顶掉核心退路，契约没写；②`_resolve_event_locations` 是「当前回合地点优先」，
+  PR 说明写的却是「继承来源限制」。详见 #56 评论。
 
 ## 关键决策与 AI 核验
 
