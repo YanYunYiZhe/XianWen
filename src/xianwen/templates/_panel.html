@@ -1,0 +1,57 @@
+{# 通用插件面板：只读取 PanelView，不接触插件原始字段与 HTML。 #}
+<section class="panel" data-plugin="{{ view.plugin_id }}" data-panel="{{ view.panel_id }}"
+         data-expected="{{ view.state_version }}">
+  <header class="panel-head">
+    <h2>{{ view.title }}</h2>
+    <span class="panel-version">第 {{ view.state_version }} 版</span>
+  </header>
+  <p class="panel-message" hidden></p>
+
+  {% if view.items %}
+  <ul class="panel-list">
+    {% for item in view.items %}
+    <li class="panel-item" data-id="{{ item.id }}">
+      <p class="panel-primary">{{ item.primary }}</p>
+      <p class="panel-secondary">{{ item.secondary }}</p>
+
+      {% if item.values %}
+      <dl class="panel-metrics">
+        {% for value in item.values %}
+        <div class="metric" data-key="{{ value.key }}" data-kind="{{ value.kind }}">
+          <dt class="metric-label">{{ value.label }}</dt>
+          <dd class="metric-value">
+            {% if value.kind == "meter" %}
+            <span class="metric-bar" role="progressbar" aria-valuenow="{{ value.value }}"
+                  aria-valuemin="0" aria-valuemax="{{ value.maximum }}" aria-label="{{ value.label }}">
+              <span class="metric-fill" style="width: {{ value.percent }}%"></span>
+            </span>
+            <span class="metric-text">{{ value.value }} / {{ value.maximum }}</span>
+            {% else %}
+            <span class="metric-text">{{ value.text }}</span>
+            {% endif %}
+          </dd>
+        </div>
+        {% endfor %}
+      </dl>
+      {% endif %}
+
+      {% if item.buttons %}
+      <div class="panel-actions">
+        {% for button in item.buttons %}
+        <button type="button"
+                class="panel-action panel-action-{{ button.style }}"
+                data-action="{{ button.id }}"
+                data-target="{{ item.id }}"
+                {% if not button.enabled %}disabled title="{{ button.reason }}"{% endif %}>
+          {{ button.label }}{% if not button.enabled %}（{{ button.reason }}）{% endif %}
+        </button>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="panel-empty">此面板暂无内容。</p>
+  {% endif %}
+</section>

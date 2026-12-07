@@ -1,0 +1,18 @@
+[[events]]
+id = "mu-example.workshop_visit"
+fallback_scene_text = "阿木正在院里刨一块松木。"
+category = "social"
+
+[[events.choices]]
+id = "watch"
+fallback_label = "看他做活"
+fallback_result_text = "你陪阿木做了一下午木工。"
+[events.choices.effect]
+cultivation_delta = 1
+
+[[events.choices]]
+id = "leave"
+fallback_label = "不打扰"
+fallback_result_text = "你没有多留。"
+[events.choices.effect]
+cultivation_delta = 0

@@ -1,0 +1,25 @@
+{
+  "plugin_id": "map-example",
+  "plugin_version": "0.1.0",
+  "api_version": "2",
+  "entry": {
+    "id": "world_map",
+    "label": "舆图",
+    "slot": "game.navigation",
+    "order": 30
+  },
+  "panel": {
+    "id": "world_map",
+    "title": "山河舆图",
+    "kind": "map_view",
+    "data_source": "map",
+    "locations_key": "locations",
+    "current_key": "current_location_id",
+    "blocked_key": "blocked_reason",
+    "move": {
+      "id": "move",
+      "label": "前往",
+      "result_text": "你从{from_name}动身，前往{to_name}。"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+[plugin]
+id = "alan-example"
+name = "山间人情"
+version = "0.2.0"
+api_version = "2"

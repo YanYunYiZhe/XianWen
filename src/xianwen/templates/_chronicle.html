@@ -1,0 +1,41 @@
+<dialog class="sheet" id="chronicle-dialog">
+  <div class="sheet-head">
+    <h2>修行事件簿</h2>
+    <button class="sheet-close" type="button" id="chronicle-close" aria-label="关闭">
+      ✕
+    </button>
+  </div>
+  {% if state.chronicle %}
+  <label class="sheet-filter">
+    按年份
+    <select id="chronicle-year">
+      <option value="">全部</option>
+      {% for year in state.chronicle | map(attribute="year") | unique %}
+      <option value="{{ year }}">第 {{ year }} 年</option>
+      {% endfor %}
+    </select>
+  </label>
+  <ol class="entries">
+    {% for entry in state.chronicle %}
+    <li class="entry" data-year="{{ entry.year }}">
+      <p class="entry-year">第 {{ entry.year }} 年 · 回合 {{ entry.turn }}</p>
+      <p class="entry-summary">{{ entry.summary }}</p>
+      <p class="entry-meta">事件 {{ entry.event_id }} · 选择 {{ entry.choice_id }}</p>
+      {% if entry.applied_effects %}
+      <ul class="tags">
+        {% for effect in entry.applied_effects %}
+        <li>
+          {{ effect.effect_type }}{% if effect.target_id %} · {{ effect.target_id }}{% endif
+          %}{% if effect.amount is not none %} {{ effect.amount }}{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="muted">这一年尚未写下任何一笔。</p>
+  {% endif %}
+  <p class="muted">往局事件簿将在多存档支持后开放。</p>
+</dialog>

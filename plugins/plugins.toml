@@ -1,0 +1,2 @@
+# 开局默认启用的插件。不在名单里的插件仍会出现在开始页，只是默认不勾选。
+enabled = ["alan-example", "official-example", "map-example"]

@@ -1,0 +1,49 @@
+{
+  "plugin_id": "alan-example",
+  "plugin_version": "0.2.0",
+  "api_version": "2",
+  "entry": {
+    "id": "people",
+    "slot": "game.navigation",
+    "order": 100,
+    "label": "人物系统"
+  },
+  "panel": {
+    "id": "people",
+    "title": "人物系统",
+    "kind": "list_detail",
+    "items_key": "characters",
+    "primary_key": "name",
+    "secondary_key": "subtitle",
+    "fields": [
+      {
+        "key": "affinity",
+        "label": "好感",
+        "kind": "meter",
+        "max": 5
+      },
+      {
+        "key": "quest_status",
+        "label": "委托",
+        "kind": "text"
+      }
+    ],
+    "actions": [
+      {
+        "id": "talk",
+        "label": "交谈",
+        "style": "primary"
+      },
+      {
+        "id": "accept_quest",
+        "label": "接下委托",
+        "style": "secondary"
+      },
+      {
+        "id": "deliver_herb",
+        "label": "交还药篓",
+        "style": "secondary"
+      }
+    ]
+  }
+}
