@@ -1,5 +1,2 @@
 # 开局默认启用的插件。不在名单里的插件仍会出现在开始页，只是默认不勾选。
-#
-# map-example 暂不进默认名单：Web 侧还没有把 map_view 面板接到页面上（D 的接线在 #46 之后），
-# 现在打开它点「舆图」会没有可用的页面。接线完成后加进来即可。
-enabled = ["alan-example", "official-example"]
+enabled = ["alan-example", "official-example", "map-example"]

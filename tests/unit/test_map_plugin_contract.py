@@ -475,11 +475,14 @@ def test_existing_person_and_event_plugins_still_load() -> None:
 
     assert registry.errors == ()
     by_id = {plugin.id: plugin for plugin in registry.plugins}
-    assert set(by_id) == {"alan-example", "official-example"}
+    assert set(by_id) == {"alan-example", "official-example", "map-example"}
     # 人物插件保持原样：有人物内容、人物面板，不会被当成地图插件。
     assert by_id["alan-example"].person is not None
     assert by_id["alan-example"].map_plugin is None
     # 纯事件插件同样保持兼容。
     assert by_id["official-example"].person is None
     assert by_id["official-example"].map_plugin is None
+    # 地图插件只有地图面板，不会被当成人物插件。
+    assert by_id["map-example"].person is None
+    assert by_id["map-example"].map_plugin is not None
     assert by_id["official-example"].events
