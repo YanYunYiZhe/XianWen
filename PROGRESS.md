@@ -1,18 +1,23 @@
 ## 当前状态
-- 集成基线 `origin/develop` `084a519`（#33/#34/#35/#36/#37/#39/#42/#43/#47/#48/#49 已合），地图契约 #46 本次并入。
-- 地图插件可以只有 `plugin.toml` + `ui.json`：没有 `events.toml`、没有 `people.json` 也能加载并进导航（`list_plugin_entries`）。
-- 地图面板只读核心 `get_map_view`；移动只走 `plugins/map_host.py::core_move_player`，按 `move_player(state, target_location_id, *, expected_version)` 调用并取 `MapMoveResult.state`，平台只做前置复核与结果契约校验。
-- 地图核心调用发生类型错误时写宿主诊断日志，响应继续使用 `move_failed`。
-- 阿岚旧版 `herb_talk` 锁定存档的指纹升级回归已补（#48）：升级后 409 保留原状态，恢复旧插件结算后再升级可继续。
-- 人物登记、行动原子留痕、候选摘要优先级与诊断异常隔离保持不变。
-- 本地全量 pytest、Ruff、mypy 退出码均为 0；样例 `examples/map-example/` 可直接复制进 `plugins/`。
+
+- D 的 Web 相关 PR 已全部合并：#43、#47、#49、#51；#45 地图插件已合入。
+- Web 已接通人物与地图插件：顶栏入口、面板分派、原地刷新、错误映射。
+- 模型 Key 与用量：开始页/设置弹窗、`(client_id, world_seed)` 会话、预算前置判断。
+- 浏览器验收通过：设置弹窗、开局、选项结算、进入下一年、阿岚交谈。
+- 地图由 C 浏览器实测通过：待选事件封锁、前往、原地刷新、年份/回合不变。
+- 本地门禁 427 passed；Ruff、mypy 全 0。
 
 ## 下一步
-- C 的 #45 按 `examples/map-example` 调整声明；D 按接口文档 3.27 复用 `/game/plugins/actions`，按面板数据源分派。
-- D 接入地图页面后，把顶栏入口从 `list_plugin_ui` 换成 `list_plugin_entries`。
-- PR31 回归测试同步最终基线后集成。
+
+- 在 `plugins/plugins.toml` 的 `enabled` 加 `"map-example"` 并更新注释。
+- 默认勾选验收：开始页默认勾选「云州舆图」，顶栏人物在前、地图在后。
+- 若 C 请求，复核 #37 的 Web 兼容性。
+- 有 Key 时做一次真实 DeepSeek 试玩；无 Key 继续后备文本验收。
+- README 成员姓名由组长按 `docs/分工说明.md` 统一填写。
+- 对照 `docs/项目交付模板与检查清单.md` 做最终自检。
 
 ## 已知问题
-- 地图面板暂无 HTML 模板与路由，属 D 的页面范围；平台只提供投影与移动请求形状。
-- 旧档锁定旧版阿岚事件时升级将安全拒绝，须恢复原插件完成回合；无法恢复则保留旧档另开新局。
-- 未进行真实模型调用；pytest 存在第三方 Starlette/httpx 弃用警告。
+
+- 地图插件已合入，但默认名单尚未加入，需在开始页手动勾选。
+- 真实 DeepSeek 调用尚未验收；pytest 有第三方 Starlette/httpx 弃用警告。
+- 旧档升级依赖玩家按说明备份并恢复原版插件；无法恢复时只能保留旧档另开新局。
