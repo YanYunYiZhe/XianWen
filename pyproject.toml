@@ -3,6 +3,8 @@ name = "xianwen"
 version = "0.1.0"
 description = "XianWen — browser-based xianxia text game (course MVP)"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",
