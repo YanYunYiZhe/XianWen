@@ -133,7 +133,7 @@ uv run pytest tests/integration/test_plugin_before_after.py -v
 | 田梦婷 / 2024302111144 / `ToMaTo0304`（B） | [#23](https://github.com/YanYunYiZhe/XianWen/pull/23) 人物行动提交；[#46](https://github.com/YanYunYiZhe/XianWen/pull/46) 地图平台 | [#34](https://github.com/YanYunYiZhe/XianWen/pull/34)、[#51](https://github.com/YanYunYiZhe/XianWen/pull/51) 提出具体问题，修复后批准 | 待本人提供一条建议、采用/拒绝、验证方法和结论，或确认未使用 |
 | 田代文利 / 2024302111238 / `tian15919`（C） | [#37](https://github.com/YanYunYiZhe/XianWen/pull/37) 人物任务链；[#45](https://github.com/YanYunYiZhe/XianWen/pull/45) 地图插件；[#62](https://github.com/YanYunYiZhe/XianWen/pull/62) 接入对比测试 | [#14](https://github.com/YanYunYiZhe/XianWen/pull/14) 使用者视角明确版本/存档；[#51](https://github.com/YanYunYiZhe/XianWen/pull/51) 浏览器复核并提补充意见 | [C 记录](docs/C_record.md) 有“第十年收束被灵潮阻挡，改第九年”的 AI 核验自述；待本人确认用于最终表 |
 | 赵浚乔 / 2024302111033 / `zhangbanbanzbb`（D） | [#15](https://github.com/YanYunYiZhe/XianWen/pull/15) 新核心 Web；[#25](https://github.com/YanYunYiZhe/XianWen/pull/25) 人物行动；[#51](https://github.com/YanYunYiZhe/XianWen/pull/51) 地图页面 | [#27](https://github.com/YanYunYiZhe/XianWen/pull/27) 指出预算测试可空转；[#37](https://github.com/YanYunYiZhe/XianWen/pull/37) 指出满好感交付问题，后由 B 复核修复 | 待本人提供个人 AI 核验记录，或确认未使用 |
-| 朱开滢 / 2024302111438 / `iirenezhu`（E） | [#12](https://github.com/YanYunYiZhe/XianWen/pull/12) 模型叙事与预算；[#27](https://github.com/YanYunYiZhe/XianWen/pull/27) 内容生成；[#54](https://github.com/YanYunYiZhe/XianWen/pull/54) 联调报告 | [#48](https://github.com/YanYunYiZhe/XianWen/pull/48) 要求补旧档升级回归；A 已补，D/C 复核；未查到 E 对更新提交的再次复核 | 待本人提供个人 AI 核验记录，或确认未使用 |
+| 朱开滢 / 2024302111438 / `iirenezhu`（E） | [#12](https://github.com/YanYunYiZhe/XianWen/pull/12) 模型叙事与预算；[#27](https://github.com/YanYunYiZhe/XianWen/pull/27) 内容生成；[#54](https://github.com/YanYunYiZhe/XianWen/pull/54) 联调报告 | [#48](https://github.com/YanYunYiZhe/XianWen/pull/48) 要求补旧档升级回归；A 已补，D/C 复核 | 待本人提供个人 AI 核验记录，或确认未使用 |
 
 **A 的 AI 事件提案核验（顾婷婷于 2026-12-07 本人确认）：**AI 建议事件内容只作为提案，核心负责校验、分配正式 ID 和登记；本人采用该方案，并亲自核对合法提案、未知地点及越界奖励的测试，确认合法提案通过后才登记，非法引用和越界效果被拒绝。实现见 [生成校验](src/xianwen/core/generation/validation.py) 与 [登记](src/xianwen/core/generation/commit.py)；复现命令为 `uv run pytest tests/unit/test_generation_validation.py tests/unit/test_generation_commit.py -q`。本人使用与验证经过由本人确认，技术结论另有仓库测试可复现。
 
@@ -143,10 +143,11 @@ uv run pytest tests/integration/test_plugin_before_after.py -v
 
 - 当前用途是本机单人运行；`client_id` 只定位模型会话，不构成身份认证，多人共享部署需要额外会话隔离。
 - 浏览器存档和用量不是防作弊边界；清除浏览器数据会丢失本地存档，重要进度请自行备份。
-- 真实模型输出不保证每次生成地点；真实生成地点的正式 ID/续档实测仍待补，固定合法提案的自动化路径已经覆盖。
+- 生成内容与生成地点恢复保留现有功能和固定合法提案测试；本轮不附额外定向地点补测材料，也不要求正常试玩每局生成地点。
+- 真实第二评审模型与 Web 自动伏笔评分已取消；保留评分接口/Mock 仅用于核心测试。
 - 阿岚人物收束事件不修改核心结局 ID；事件年份/地点门槛与已实现 SPI 的限制见插件文档。
 - 插件升级若改变锁定事件规则，旧局可能需要恢复原插件才能继续；当前没有自动迁移所有旧 schema 的承诺。
-- 本轮提供课程交付候选包及本地 Tag，状态为 HOLD；个人 AI 核验、部分 Review 再复核、真实生成地点和真实伏笔评审仍有缺口。最终提交与本轮制品实测以并列 release/RELEASE.md 为准。
+- 现有 ZIP/Tag 是旧候选，不能代表本轮文档修订。个人 AI 记录补齐、文档集成后由 E 冻结最终提交并核对 CI、制品和运行结果，发布决定写并列 release/RELEASE.md。
 
 发布时在工程并列的 `release/RELEASE.md` 记录最终 Commit、Tag 目标、制品 SHA-256、运行命令和实际结果；届时该文件是发行物运行入口。尚未发布时不提供虚构的发行下载链接。
 
@@ -161,6 +162,8 @@ uv run python scripts/build_course_packages.py --output ../release --tag v0.1.0-
 运行发行 ZIP 解压后，进入其中的 xianwen 目录，执行 `uv sync --frozen --python 3.12`，再执行 `uv run python scripts/check_course_delivery.py`。该脚本通过真实本机 HTTP 验证十回合、续档、任务/地图与故障隔离，不调用真实模型。正式发布决定仍由团队在 RELEASE.md 中说明；不将本地 Tag 当作远程 CI 或人工 Review 的证明。
 
 ## 文档与目录
+
+从 [交付文档索引](docs/交付文档索引.md) 阅读；该索引区分正式说明、参考契约与历史工作记录，并给出交给 E 的打包清单。
 
 `src/xianwen/core/` 为规则与状态，`plugins/` 为独立扩展，`src/xianwen/plugins/` 为平台，`web/`、`templates/`、`static/` 为网页，`ai/` 为模型适配，`tests/` 为单元及集成测试。`legacy/` 仅保留兼容实现与测试，Web 已使用新版 `GameState`。
 
