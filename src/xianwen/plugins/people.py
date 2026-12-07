@@ -1,26 +1,39 @@
-"""人物、行动和通用界面的声明校验。"""
+"""人物、行动和人物面板的声明校验。
+
+界面形状（入口、面板、按钮）在 ``plugins.ui`` 中定义；本模块只负责
+people.json 的人物、私有状态、行动和事件门槛，以及人物面板与人物内容的
+对应关系。地图面板不需要本模块，因此可以不带 people.json 单独加载。
+"""
 
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import Field, ValidationError
 
 from xianwen.plugins.errors import PluginLoadError
+from xianwen.plugins.ui import (
+    RESERVED_PANEL_KEYS,
+    Button,
+    Declaration,
+    Entry,
+    Key,
+    ListDetailPanel,
+    MapPanel,
+    MeterField,
+    NonNegative,
+    PanelField,
+    PluginUI,
+    Positive,
+    Text,
+    TextField,
+    load_plugin_ui,
+)
 
-Key = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-Positive = Annotated[int, Field(gt=0)]
-NonNegative = Annotated[int, Field(ge=0)]
 StateValue = int | str | bool
 
 PUBLIC_TEXT_FIELDS = frozenset({"name", "subtitle", "location_name"})
 PUBLIC_STATE_TEXT_FIELDS = frozenset({"quest_status"})
 PUBLIC_INT_FIELDS = frozenset({"affinity"})
-_PANEL_KEYS = frozenset({"plugin_id", "panel_id", "state_version"})
-
-
-class Declaration(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
 
 class Person(Declaration):
@@ -144,57 +157,63 @@ class People(Declaration):
     event_gates: tuple[EventGate, ...] = ()
 
 
-class Entry(Declaration):
-    id: Key
-    label: Text
-    slot: Literal["game.navigation"]
-    order: NonNegative = 100
-
-
-class TextField(Declaration):
-    key: Key
-    label: Text
-    kind: Literal["text"]
-
-
-class MeterField(Declaration):
-    key: Key
-    label: Text
-    kind: Literal["meter"]
-    max: Positive
-
-
-PanelField = Annotated[TextField | MeterField, Field(discriminator="kind")]
-
-
-class Button(Declaration):
-    id: Key
-    label: Text
-    style: Literal["primary", "secondary"]
-
-
-class Panel(Declaration):
-    id: Key
-    title: Text
-    kind: Literal["list_detail"]
-    items_key: Key
-    primary_key: Key
-    secondary_key: Key
-    fields: tuple[PanelField, ...] = Field(max_length=8)
-    actions: tuple[Button, ...] = Field(max_length=6)
-
-
-class PluginUI(Declaration):
-    plugin_id: Text
-    plugin_version: Text
-    api_version: Literal["2"]
-    entry: Entry
-    panel: Panel
-
-
 class PersonPlugin(Declaration):
     people: People
     ui: PluginUI
+
+    @property
+    def panel(self) -> ListDetailPanel:
+        """人物面板只有一个形状；地图面板不会出现在人物插件里。"""
+        panel = self.ui.panel
+        if not isinstance(panel, ListDetailPanel):
+            raise TypeError("person plugin must declare a list_detail panel")
+        return panel
+
+
+def load_people(directory: Path, *, plugin_id: str) -> People | None:
+    """读取 content/people.json；没有该文件时返回 None。"""
+    people_file = directory / "content" / "people.json"
+    if not people_file.exists():
+        return None
+    try:
+        return People.model_validate_json(people_file.read_bytes())
+    except OSError as exc:
+        raise PluginLoadError(plugin_id, "cannot read people.json") from exc
+    except ValidationError as exc:
+        first = exc.errors(include_input=False)[0]
+        field = ".".join(map(str, first["loc"]))
+        raise PluginLoadError(
+            plugin_id, f"invalid person declaration: {field}: {first['msg']}"
+        ) from exc
+
+
+def build_person_plugin(
+    ui: PluginUI | None,
+    people: People | None,
+    *,
+    plugin_id: str,
+    location_ids: frozenset[str],
+    event_ids: frozenset[str],
+) -> PersonPlugin | None:
+    """把 ui.json 与 people.json 合成人物插件声明。
+
+    两者必须成对出现：只有 people.json 没有人物面板，或人物面板配了地图面板，
+    都视为声明错误，整包加载失败。
+    """
+    if people is None:
+        if ui is not None and isinstance(ui.panel, MapPanel):
+            return None
+        if ui is not None:
+            raise PluginLoadError(plugin_id, "ui.json requires content/people.json")
+        return None
+    if ui is None:
+        raise PluginLoadError(plugin_id, "content/people.json requires ui.json")
+    if not isinstance(ui.panel, ListDetailPanel):
+        raise PluginLoadError(plugin_id, "person content requires a list_detail panel")
+
+    _validate_people(people, plugin_id, location_ids, event_ids)
+    _validate_panel(ui, people, plugin_id)
+    return PersonPlugin(people=people, ui=ui)
 
 
 def load_person_plugin(
@@ -205,28 +224,16 @@ def load_person_plugin(
     location_ids: frozenset[str],
     event_ids: frozenset[str],
 ) -> PersonPlugin | None:
-    """人物扩展由一对可选文件组成，声明错误时整包加载失败。"""
-    people_file = directory / "content" / "people.json"
-    ui_file = directory / "ui.json"
-    try:
-        if not people_file.exists() and not ui_file.exists():
-            return None
-        people = People.model_validate_json(people_file.read_bytes())
-        ui = PluginUI.model_validate_json(ui_file.read_bytes())
-    except OSError as exc:
-        raise PluginLoadError(plugin_id, "cannot read people.json or ui.json") from exc
-    except ValidationError as exc:
-        first = exc.errors(include_input=False)[0]
-        field = ".".join(map(str, first["loc"]))
-        raise PluginLoadError(
-            plugin_id, f"invalid person declaration: {field}: {first['msg']}"
-        ) from exc
-
-    if ui.plugin_id != plugin_id or ui.plugin_version != version:
-        raise PluginLoadError(plugin_id, "ui metadata does not match plugin.toml")
-    _validate_people(people, plugin_id, location_ids, event_ids)
-    _validate_panel(ui, people, plugin_id)
-    return PersonPlugin(people=people, ui=ui)
+    """独立读取并校验一份人物插件；供只关心人物内容的调用方使用。"""
+    ui = load_plugin_ui(directory, plugin_id=plugin_id, version=version)
+    people = load_people(directory, plugin_id=plugin_id)
+    return build_person_plugin(
+        ui,
+        people,
+        plugin_id=plugin_id,
+        location_ids=location_ids,
+        event_ids=event_ids,
+    )
 
 
 def _validate_people(
@@ -354,7 +361,9 @@ def _validate_state_operations(
 
 def _validate_panel(ui: PluginUI, people: People, plugin_id: str) -> None:
     panel = ui.panel
-    if panel.id != ui.entry.id or panel.items_key in _PANEL_KEYS:
+    if not isinstance(panel, ListDetailPanel):
+        raise PluginLoadError(plugin_id, "person content requires a list_detail panel")
+    if panel.items_key in RESERVED_PANEL_KEYS:
         raise PluginLoadError(plugin_id, "invalid panel id or items_key")
     if {panel.primary_key, panel.secondary_key} - PUBLIC_TEXT_FIELDS:
         raise PluginLoadError(plugin_id, "invalid public title or subtitle field")
@@ -399,3 +408,47 @@ def _validate_panel(ui: PluginUI, people: People, plugin_id: str) -> None:
 def _check_unique(distinct: int, count: int, field: str, plugin_id: str) -> None:
     if distinct != count:
         raise PluginLoadError(plugin_id, f"duplicate {field} id")
+
+
+__all__ = [
+    "AtLeast",
+    "AtLocation",
+    "BelowLimit",
+    "BoolEquals",
+    "Button",
+    "Condition",
+    "CultivationReward",
+    "Declaration",
+    "DifferentYear",
+    "Entry",
+    "EventGate",
+    "Increment",
+    "Key",
+    "ListDetailPanel",
+    "MapPanel",
+    "MeterField",
+    "NonNegative",
+    "PUBLIC_INT_FIELDS",
+    "PUBLIC_STATE_TEXT_FIELDS",
+    "PUBLIC_TEXT_FIELDS",
+    "PanelField",
+    "People",
+    "Person",
+    "PersonAction",
+    "PersonPlugin",
+    "PluginUI",
+    "Positive",
+    "SetBool",
+    "SetString",
+    "SetYear",
+    "StateValue",
+    "StringEquals",
+    "Text",
+    "TextField",
+    "Update",
+    "YearAtLeast",
+    "build_person_plugin",
+    "load_people",
+    "load_person_plugin",
+    "load_plugin_ui",
+]

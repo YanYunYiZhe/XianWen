@@ -77,8 +77,32 @@ def test_unknown_plugin_is_unavailable(client: TestClient) -> None:
     response = _open_panel(client, _start(client), "nobody", "people")
 
     assert response.status_code == 404
-    assert "本局的人物插件不可用" in response.text
+    assert "本局未启用该插件" in response.text
     assert "回到当前回合" in response.text
+
+
+def test_disabled_plugin_keeps_not_enabled_reason(client: TestClient) -> None:
+    page = client.post("/game/start", data={"plugin_choice": "1"}).text
+    panel = _open_panel(client, page, "alan-example", "people")
+
+    assert panel.status_code == 404
+    assert "本局未启用该插件" in panel.text
+
+    action = client.post(
+        "/game/plugins/actions",
+        json={
+            "save": _hidden(page, "save"),
+            "request": {
+                "plugin_id": "alan-example",
+                "panel_id": "people",
+                "action_id": "talk",
+                "target_id": "alan",
+                "expected_version": 0,
+            },
+        },
+    )
+    assert action.status_code == 404
+    assert action.json()["reason"] == "not_enabled"
 
 
 def test_unknown_panel_returns_404(client: TestClient) -> None:

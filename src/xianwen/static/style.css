@@ -521,6 +521,49 @@ blockquote {
   color: var(--ink);
 }
 
+.settings-body {
+  display: grid;
+  gap: 10px;
+  padding: 16px 20px 20px;
+}
+
+.muted.is-error {
+  color: #8c2f2f;
+}
+
+.settings-section {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.settings-section h3 {
+  margin-bottom: 6px;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  color: var(--ink-soft);
+}
+
+.settings-list {
+  margin: 0;
+}
+
+.settings-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.settings-row dt {
+  color: var(--ink-soft);
+}
+
+.settings-row dd {
+  margin: 0;
+}
+
 .entries {
   margin: 0;
   padding: 8px 20px 18px;
@@ -728,6 +771,51 @@ blockquote {
   gap: 10px;
 }
 
+.map-current {
+  margin: 0 0 12px;
+  color: var(--ink-soft);
+}
+
+.map-current strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.map-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-place {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 12px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.map-place.is-current {
+  border-left: 3px solid var(--accent);
+  background: var(--paper-deep);
+}
+
+.map-place-text p {
+  margin: 0 0 4px;
+}
+
+.map-place-text p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .map-place {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 .panel-action {
   font: inherit;
   font-size: 13px;
@@ -765,6 +853,37 @@ blockquote {
 .panel-message.is-error {
   border-left-color: #a33;
   color: #8c2f2f;
+}
+
+.key-field {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.key-field input,
+.key-form input {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.key-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.key-form input {
+  flex: 1 1 220px;
 }
 
 .plugin-choice {

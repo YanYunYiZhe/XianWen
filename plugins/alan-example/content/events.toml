@@ -3,6 +3,7 @@ id = "alan-example.herb_talk"
 fallback_scene_text = "阿岚把药篓横在石阶上，篾条上还挂着露水。她拈起半截草根在指间捻了捻，也没抬头，只把石阶让出半尺。"
 category = "social"
 location_ids = ["base.village"]
+character_ids = ["alan-example.alan"]
 
 [[events.choices]]
 id = "listen"

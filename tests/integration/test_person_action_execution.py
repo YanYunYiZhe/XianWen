@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from xianwen.core import (
+    BASE_SEEDS,
     GameState,
     InvalidPluginStateUpdateError,
     PluginStateRecord,
@@ -135,3 +136,31 @@ def test_core_rejection_is_reported_without_state_update(
     assert caught.value.code == "action_failed"
     assert isinstance(caught.value.__cause__, InvalidPluginStateUpdateError)
     assert invalid.world == original.world
+
+
+def test_talk_is_unavailable_after_player_leaves_village(
+    interaction: tuple[SeedPluginRegistry, GameState, PersonActionRequest],
+) -> None:
+    registry, _, request = interaction
+    state = start_new_game()
+    path = next(seed for seed in BASE_SEEDS if seed.id == "base.north_mountain_path")
+    locked = prepare_turn(state, make_turn_rng(state), (path,))
+    assert locked.pending is not None
+    away = submit_choice(
+        locked, path.id, "go_north", locked.pending.prepared_version, (path,)
+    ).state
+    assert away.player.location_id != state.player.location_id
+
+    view = read_person_panel(registry, away, request.plugin_id, request.panel_id)
+    characters = view["characters"]
+    assert isinstance(characters, list)
+    button = characters[0]["actions"]["talk"]
+    assert button["enabled"] is False
+    current_request = request.model_copy(
+        update={"expected_version": away.world.core.state_version}
+    )
+    with pytest.raises(PluginActionError) as rejected:
+        execute_person_action(registry, away, current_request)
+    assert rejected.value.code == "condition_not_met"
+    assert str(rejected.value) == button["reason"]
+    assert away.world.dynamic.plugin_states == ()

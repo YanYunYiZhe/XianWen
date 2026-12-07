@@ -286,18 +286,13 @@ def default_content_generation_policy() -> ContentGenerationPolicy:
         max_characters_per_turn=1,
         max_events_per_turn=1,
         max_options_per_event=3,
-        max_effects_per_choice=2,
-        allowed_effect_types=("cultivation_delta", "luck_delta"),
+        max_effects_per_choice=1,
+        allowed_effect_types=("cultivation_delta",),
         effect_bounds=(
             EffectBound(
                 effect_type="cultivation_delta",
-                min_amount=0,
+                min_amount=1,
                 max_amount=2,
-            ),
-            EffectBound(
-                effect_type="luck_delta",
-                min_amount=-1,
-                max_amount=1,
             ),
         ),
         max_total_effect_per_turn=3,

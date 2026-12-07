@@ -7,15 +7,21 @@
 
 import os
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from pathlib import Path
 
+from xianwen.core import BASE_SEEDS, SeedEvent
+from xianwen.core.events.seed import seed_fingerprint
 from xianwen.core.state.game_state import GameState
+from xianwen.core.state.plugin_characters import register_plugin_characters
+from xianwen.core.state.world_state import CharacterRecord
 from xianwen.plugins import (
     LoadedSeedPlugin,
     PluginConfigError,
     PluginLoadError,
     SeedPluginRegistry,
-    list_plugin_ui,
+    collect_plugin_seeds,
+    list_plugin_entries,
     load_plugin_config,
     load_seed_plugins,
 )
@@ -114,7 +120,7 @@ def effective_plugins(
     effective = dict(stored)
     available = compatible_ids(registry, stored, state)
     for plugin in registry.plugins:
-        if plugin.id in available:
+        if plugin.id in available and plugin.id != locked_plugin_id(state, stored):
             effective[plugin.id] = current_meta(plugin)
     return effective
 
@@ -122,14 +128,11 @@ def effective_plugins(
 def visible_entries(
     registry: SeedPluginRegistry, stored: Mapping[str, PluginMeta], state: GameState
 ) -> tuple[PluginUI, ...]:
-    """顶栏可见的人物入口，只保留通过兼容校验的插件。"""
+    """顶栏可见入口，人物与地图共用同一排序，只保留兼容插件。"""
     available = compatible_ids(registry, stored, state)
-    return tuple(ui for ui in list_plugin_ui(registry) if ui.plugin_id in available)
-
-
-def navigation_entries(registry: SeedPluginRegistry) -> tuple[PluginUI, ...]:
-    """顶栏可见的人物入口，已按插件的 slot / order 排序。"""
-    return list_plugin_ui(registry)
+    return tuple(
+        ui for ui in list_plugin_entries(registry) if ui.plugin_id in available
+    )
 
 
 def _compatible(stored: PluginMeta, current: PluginMeta) -> bool:
@@ -151,7 +154,7 @@ def _progress_compatible(plugin: LoadedSeedPlugin, state: GameState) -> bool:
     }
     meter_max = {
         field.key: field.max
-        for field in person_plugin.ui.panel.fields
+        for field in person_plugin.panel.fields
         if isinstance(field, MeterField)
     }
     for record in state.world.dynamic.plugin_states:
@@ -192,3 +195,79 @@ def plugin_config_error(root: Path | None = None) -> str | None:
     except PluginConfigError:
         return "插件启停配置 plugins.toml 无效，未预勾选任何插件，请手动选择。"
     return None
+
+
+def collect_turn_seeds(
+    state: GameState, stored: Mapping[str, PluginMeta]
+) -> tuple[SeedEvent, ...]:
+    """按本局名单、兼容规则和人物条件组装年度可信种子。"""
+    registry = load_registry(enabled=stored)
+    available = compatible_ids(registry, stored, state)
+    registry = replace(
+        registry, plugins=tuple(p for p in registry.plugins if p.id in available)
+    )
+    return (*BASE_SEEDS, *collect_plugin_seeds(registry, state))
+
+
+def locked_plugin_id(state: GameState, stored: Mapping[str, PluginMeta]) -> str | None:
+    pending = state.pending
+    if pending is None:
+        return None
+    if any(
+        item.id == pending.seed_id
+        for item in state.world.dynamic.generated_content.events
+    ):
+        return None
+    if pending.source_plugin_id is not None:
+        return pending.source_plugin_id
+    # 兼容旧 pending：核心事件优先，不把 gen 正式 ID 按前缀归属插件。
+    if pending.seed_id in {
+        seed.id for seed in BASE_SEEDS
+    } or pending.seed_id.startswith("base.foreshadow."):
+        return None
+    prefix = pending.seed_id.partition(".")[0]
+    return prefix if prefix in stored else None
+
+
+def locked_plugin_error(
+    state: GameState, stored: Mapping[str, PluginMeta], seeds: tuple[SeedEvent, ...]
+) -> str | None:
+    plugin_id = locked_plugin_id(state, stored)
+    if plugin_id is None or state.pending is None:
+        return None
+    seed = next(
+        (
+            seed
+            for seed in seeds
+            if seed.id == state.pending.seed_id and seed.source_plugin_id == plugin_id
+        ),
+        None,
+    )
+    if seed is None:
+        return "当前事件所属插件缺失或不兼容，请恢复插件后继续。"
+    if state.pending.seed_fingerprint is None:
+        return "旧事件缺少锁定规则记录，无法安全结算，请保留存档并重新开局。"
+    if state.pending.seed_fingerprint != seed_fingerprint(seed):
+        return "当前事件的插件内容已改变，请恢复锁定时的插件后继续。"
+    return None
+
+
+def register_available_characters(
+    state: GameState, stored: Mapping[str, PluginMeta]
+) -> GameState:
+    """年度准备前补登记本局兼容插件的公开人物；已锁定回合保持原样。"""
+    if state.pending is not None or state.ended:
+        return state
+    registry = load_registry(enabled=stored)
+    available = compatible_ids(registry, stored, state)
+    for plugin in registry.plugins:
+        if plugin.id in available and plugin.person is not None:
+            state = register_plugin_characters(
+                state,
+                plugin.id,
+                tuple(
+                    CharacterRecord(p.id, p.name, p.subtitle)
+                    for p in plugin.person.people.characters
+                ),
+            )
+    return state

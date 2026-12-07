@@ -11,6 +11,7 @@ from xianwen.core import (
     StateVersionConflictError,
     commit_plugin_updates,
 )
+from xianwen.core.state.world_state import CharacterRecord
 from xianwen.plugins.models import SeedPluginRegistry
 from xianwen.plugins.people import (
     Declaration,
@@ -95,7 +96,7 @@ def prepare_person_action(
     if state.ended:
         raise PluginActionError("game_ended", "本局已结束。")
 
-    panel = character_plugin.ui.panel
+    panel = character_plugin.panel
     if not any(button.id == request.action_id for button in panel.actions):
         raise PluginActionError("invalid_action", "此面板没有该行动。")
     people = character_plugin.people
@@ -151,6 +152,12 @@ def execute_person_action(
 ) -> PersonActionResult:
     """执行行动并返回候选新状态；宿主成功保存后才可接纳该状态。"""
     plan = prepare_person_action(registry, state, request)
+    person_plugin = require_person_panel(registry, request.plugin_id, request.panel_id)
+    people = person_plugin.people
+    panel = person_plugin.panel
+    person = next(
+        person for person in people.characters if person.id == request.target_id
+    )
     try:
         updated = commit_plugin_updates(
             state,
@@ -158,6 +165,13 @@ def execute_person_action(
             expected_version=plan.expected_version,
             updates=plan.updates,
             reward=plan.reward,
+            character=CharacterRecord(person.id, person.name, person.subtitle),
+            action_id=request.action_id,
+            action_label=next(
+                button.label[:80]
+                for button in panel.actions
+                if button.id == request.action_id
+            ),
         )
     except StateVersionConflictError as exc:
         raise PluginActionError("stale_version", _STALE_VERSION_MESSAGE) from exc
