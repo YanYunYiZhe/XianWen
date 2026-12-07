@@ -433,6 +433,7 @@ def test_final_bond_farewell_branch_pays_less():
     )
     assert result.state.player.cultivation == before + 1
 
+
 def test_every_alan_event_declares_the_character(registry):
     """内容不变量：每个涉及阿岚的事件都要声明 character_ids。
 
