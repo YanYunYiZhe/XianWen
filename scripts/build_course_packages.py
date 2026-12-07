@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -19,6 +21,8 @@ def git(*args: str) -> str:
 
 
 def build(output: Path, tag: str) -> dict[str, object]:
+    if not re.fullmatch(r"v?[0-9][A-Za-z0-9._-]*", tag):
+        raise SystemExit("Tag must be a filename-safe version identifier.")
     if git("status", "--porcelain"):
         raise SystemExit("Commit all delivery files before building packages.")
     commit = git("rev-parse", "HEAD")
@@ -27,6 +31,11 @@ def build(output: Path, tag: str) -> dict[str, object]:
     output = output.resolve()
     if output == ROOT or ROOT in output.parents:
         raise SystemExit("Keep release outputs outside the project checkout.")
+    label = tag.removeprefix("v")
+    runtime = output / f"xianwen-{label}.zip"
+    extensions = output / f"xianwen-extensions-{label}.zip"
+    if any(p.exists() for p in (runtime, extensions, output / "SHA256SUMS.txt")):
+        raise SystemExit("Release output already exists; choose a new empty directory.")
     output.mkdir(parents=True, exist_ok=True)
     tracked = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"])
     names = [n.decode("utf-8") for n in tracked.split(b"\0") if n]
@@ -35,8 +44,12 @@ def build(output: Path, tag: str) -> dict[str, object]:
             raise SystemExit(f"Refusing secret/configuration file: {name}")
         if (ROOT / name).is_symlink():
             raise SystemExit(f"Review symlink before packaging: {name}")
-    build_info = {"version": "0.1.0", "tag": tag, "commit": commit}
-    runtime = output / "xianwen-0.1.0-course.1.zip"
+    metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    build_info = {
+        "version": metadata["project"]["version"],
+        "tag": tag,
+        "commit": commit,
+    }
     with zipfile.ZipFile(runtime, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in sorted(names):
             archive.write(ROOT / name, f"xianwen/{name}")
@@ -44,7 +57,6 @@ def build(output: Path, tag: str) -> dict[str, object]:
             "xianwen/BUILD-INFO.json",
             json.dumps(build_info, ensure_ascii=False, indent=2) + "\n",
         )
-    extensions = output / "xianwen-extensions-0.1.0-course.1.zip"
     selected = [n for n in names if n.startswith("plugins/")]
     selected += ["LICENSE"]
     manifest = {

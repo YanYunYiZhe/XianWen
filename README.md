@@ -155,10 +155,12 @@ C 另提供来源文件名 `C-Review闭环.md`；该文件尚未包含在当前�
 
 ## 课程候选打包与运行自检
 
+示例中的 `v0.1.0-course.2` 必须先由 E 在最终提交上创建；若采用其他版本，替换为实际 Tag，并使用新的输出目录。脚本按 Tag 生成文件名，从 pyproject.toml 读取项目版本；遇到已有 ZIP 或摘要文件会拒绝覆盖。旧 course.1 仅为历史候选。
+
 独立扩展包的安装、使用与兼容说明见 [扩展交付与使用](docs/扩展交付与使用.md)。在完整工程根目录、工作区干净且本地 Tag 指向 HEAD 时运行：
 
 ```sh
-uv run python scripts/build_course_packages.py --output ../release --tag v0.1.0-course.1
+uv run python scripts/build_course_packages.py --output ../release-course.2 --tag v0.1.0-course.2
 ```
 
 运行发行 ZIP 解压后，进入其中的 xianwen 目录，执行 `uv sync --frozen --python 3.12`，再执行 `uv run python scripts/check_course_delivery.py`。该脚本通过真实本机 HTTP 验证十回合、续档、任务/地图与故障隔离，不调用真实模型。正式发布决定仍由团队在 RELEASE.md 中说明；不将本地 Tag 当作远程 CI 或人工 Review 的证明。
