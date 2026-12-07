@@ -196,6 +196,15 @@ v2 把同一套目录编译成新种子回合的 `SeedEvent`，供 `prepare_turn
 - 选项新增可选字段 `result_hint`；`effect` 的格式不变，仍只有 `cultivation_delta`。
 - 默认值：`category = "plugin"`；`weight = 1`；`ai_prompt` 取 `fallback_scene_text`；`result_hint` 取 `fallback_result_text`。
 
+`character_ids` 不只是备注：它是**人物进入 AI 世界摘要的唯一入口**。`build_world_context` 只从
+「候选事件的 `character_ids`」和「本局事件簿里记过的互动」收集人物，`register_plugin_characters`
+登记的人物本身不会自动出现在摘要里。写了人物插件却没在事件里声明 `character_ids`，
+模型写出来的场景里就不会有这个人，而插件面板照常显示——这个不一致不会报错，只会静默发生。
+
+另外：`required_state` 只认 `min_year / max_year / min_cultivation / max_cultivation /
+required_flags / forbidden_flags`，**读不到插件自己的状态字段**（好感、任务进度等）。
+要用好感或任务进度做门控，目前只能走人物行动的前置条件，事件侧没有这个能力。
+
 ```toml
 [plugin]
 id = "official-example"

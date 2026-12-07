@@ -44,6 +44,12 @@ Web 侧可用 `XIANWEN_PLUGIN_ROOT=plugins` 启动后，在顶栏「人物系统
 | 接委托 | `accept_quest` | 在青石村口、好感 ≥ 3、`quest_status == 未接下` | `quest_status=accepted`，记录 `quest_accepted_year` |
 | 交药篓 | `deliver_herb` | 在青石村口、`reward_claimed == false`、`quest_status == 已接下`、`year_gte 4` | `quest_status=已完成`、`reward_claimed=true`、修为 +2（一次性） |
 | 关系事件 | `alan-example.trust_bond` | 门控：`quest_status == 已完成` 且好感 ≥ 4 | 两选项，`accept_teaching` 修为 +2 / `decline` 0 |
+| 终局收束 | `alan-example.final_bond` | `required_state = { min_year = 9 }`、在青石村口 | 两选项，`walk_together` 修为 +3 / `part_at_gate` +1 |
+
+**终局收束放在第 9 年，不是第 10 年**：核心把第 3、6、10 年留给灵潮事件
+（`base_content.py::TIDE_BY_YEAR`），`prepare_turn` 在灵潮年只锁定当年那条主线事件、完全忽略候选池，
+插件事件进不了第 10 年的候选。所以人物收束只能落在最后一个自由年份，`min_year = 9`。
+真正改变终局画面/结局分支仍需 A/B 开放结局 SPI，本插件不做这件事——结局 id 永远由核心按修为判定。
 
 好感只由 `talk` 增长（它带 `affinity < 5` 守卫，天然不会溢出）；任务行动**不加好感**——
 `increment_int` 没有 clamp，好感满 5 再 +1 会让 `_progress_compatible` 判插件不兼容、入口消失。
@@ -69,6 +75,8 @@ Web 侧可用 `XIANWEN_PLUGIN_ROOT=plugins` 启动后，在顶栏「人物系统
   [#20](https://github.com/YanYunYiZhe/XianWen/pull/20)（通用插件状态提交）合入 `develop`；
   端到端「交谈 → 好感 +1 → 刷新恢复」仍待 **Web 交谈 POST 路由**与**插件存档恢复接线**
   （存档嵌套信封 ↔ 插件状态 record 映射）就绪后，在 `tests/integration/` 补用例。
-- 任务链、奖励、关系触发后续事件与结局收束属于 **C2**；完整脚本、数值建议与 T1–T8 测试预期见
-  [docs/C2-任务链完整设计与测试预期.md](docs/C2-任务链完整设计与测试预期.md)，
-  运行时落地待 Web/存档接线与第二轮任务/奖励 SPI 冻结后以独立 PR 推进。
+- 任务链、奖励、关系触发后续事件与终局收束都属于 **C2**；完整脚本、数值建议与 T1–T8 测试预期见
+  [docs/C2-任务链完整设计与测试预期.md](docs/C2-任务链完整设计与测试预期.md)。
+  任务行动、`trust_bond` 与 `final_bond` 均已落地并有集成测试（`tests/integration/test_alan_example_plugin.py`）。
+- `tests/fixtures/plugins/alan-example` 是给宿主接线用的**精简副本**（文案与事件数都更少），
+  不同步正式内容；改正式插件时不需要动它，动它时也不要指望它替正式内容做回归。

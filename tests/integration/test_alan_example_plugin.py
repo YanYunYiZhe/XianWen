@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from xianwen.core import advance_world, make_turn_rng, prepare_turn
+from xianwen.core import advance_world, make_turn_rng, prepare_turn, submit_choice
+from xianwen.core.events.endings import resolve_ending
 from xianwen.core.events.selection import is_seed_eligible
 from xianwen.core.events.start import start_new_game
 from xianwen.core.state.world_state import PluginStateRecord
@@ -336,3 +337,98 @@ def test_quest_progress_survives_save_reload():
     view = read_person_panel(registry, restored, PLUGIN_ID, PANEL_ID)
     assert view["characters"][0]["quest_status"] == "已完成"
     assert view["characters"][0]["actions"]["deliver_herb"]["enabled"] is False
+
+
+FINAL_BOND_EVENT_ID = "alan-example.final_bond"
+
+
+def test_final_bond_event_opens_from_ninth_year(registry):
+    """终局收束 final_bond 从第 9 年进入候选；第 10 年留给灵潮终局独占。"""
+    seed = next(e for e in registry.events if e.id == FINAL_BOND_EVENT_ID)
+    assert seed.category == "social"
+    assert seed.weight == 4
+    assert seed.location_ids == ("base.village",)
+    assert seed.character_ids == ("alan-example.alan",)
+    assert seed.required_state is not None
+    assert seed.required_state.min_year == 9
+    assert seed.required_state.max_year is None
+
+    assert is_seed_eligible(start_new_game(), seed) is False
+    eighth = _advance_years(start_new_game(), 7)
+    assert eighth.world.core.year == 8
+    assert is_seed_eligible(eighth, seed) is False
+    ninth = _advance_years(eighth, 1)
+    assert ninth.world.core.year == 9
+    assert is_seed_eligible(ninth, seed) is True
+
+
+def test_final_bond_prepared_in_ninth_year_and_pays_out():
+    """第 9 年锁定 final_bond：两个选项文案固定，并肩下山 +3，本回合不结束。"""
+    registry = _quest_registry()
+    state = _advance_years(start_new_game(), 8)
+    assert state.world.core.year == 9
+    seed = next(e for e in registry.events if e.id == FINAL_BOND_EVENT_ID)
+
+    prepared = prepare_turn(state, make_turn_rng(state), (seed,))
+    pending = prepared.pending
+    assert pending is not None
+    assert pending.seed_id == FINAL_BOND_EVENT_ID
+    assert [choice.display_text for choice in pending.choices] == [
+        "与她并肩下山",
+        "在村口与她道别",
+    ]
+
+    before = prepared.player.cultivation
+    result = submit_choice(
+        prepared,
+        FINAL_BOND_EVENT_ID,
+        "walk_together",
+        pending.prepared_version,
+        seeds=(seed,),
+    )
+    assert result.event_id == FINAL_BOND_EVENT_ID
+    assert result.choice_id == "walk_together"
+    assert result.state.player.cultivation == before + 3
+    assert result.state.ended is False
+    assert result.state.ending_id is None
+
+
+def test_tenth_year_stays_reserved_for_tide_ending():
+    """第 10 年只锁定灵潮终局，插件事件无法挤进终局候选，结局仍按修为判定。"""
+    registry = _quest_registry()
+    state = _advance_years(start_new_game(), 9)
+    assert state.world.core.year == 10
+    seed = next(e for e in registry.events if e.id == FINAL_BOND_EVENT_ID)
+
+    prepared = prepare_turn(state, make_turn_rng(state), (seed,))
+    pending = prepared.pending
+    assert pending is not None
+    assert pending.seed_id == "base.tide.ebb"
+
+    result = submit_choice(
+        prepared,
+        "base.tide.ebb",
+        pending.choices[0].choice_id,
+        pending.prepared_version,
+    )
+    assert result.state.ended is True
+    assert result.state.ending_id == resolve_ending(result.state.player.cultivation)
+
+
+def test_final_bond_farewell_branch_pays_less():
+    """道别分支 +1，效果只来自种子声明，不由展示文字决定。"""
+    registry = _quest_registry()
+    state = _advance_years(start_new_game(), 8)
+    seed = next(e for e in registry.events if e.id == FINAL_BOND_EVENT_ID)
+
+    prepared = prepare_turn(state, make_turn_rng(state), (seed,))
+    assert prepared.pending is not None
+    before = prepared.player.cultivation
+    result = submit_choice(
+        prepared,
+        FINAL_BOND_EVENT_ID,
+        "part_at_gate",
+        prepared.pending.prepared_version,
+        seeds=(seed,),
+    )
+    assert result.state.player.cultivation == before + 1
