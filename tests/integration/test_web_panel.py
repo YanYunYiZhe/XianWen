@@ -34,7 +34,7 @@ def test_panel_view_matches_sample(example: dict[str, Any]) -> None:
     item = view.items[0]
     assert item.primary == "阿岚"
     assert item.secondary == "青石村口的采药人"
-    assert [value.label for value in item.values] == ["好感"]
+    assert [value.label for value in item.values] == ["好感", "委托"]
 
     affinity = item.values[0]
     assert affinity.kind == "meter"
@@ -45,13 +45,15 @@ def test_panel_view_matches_sample(example: dict[str, Any]) -> None:
 
 
 def test_panel_html_renders_meter_and_enabled_action(example: dict[str, Any]) -> None:
-    html = _render(build_panel_view(example["ui"], example["panel_before"]))
+    view = build_panel_view(example["ui"], example["panel_before"])
+    talk = next(button for button in view.items[0].buttons if button.id == "talk")
+    assert talk.enabled is True
 
+    html = _render(view)
     assert "好感" in html
     assert "2 / 5" in html
     assert 'style="width: 40%"' in html
     assert "交谈" in html
-    assert "disabled" not in html
 
 
 def test_disabled_action_shows_reason(example: dict[str, Any]) -> None:

@@ -202,7 +202,7 @@ def test_alan_character_reference_upgrade_preserves_locked_old_save(
     registry = load_seed_plugins(tmp_path)
     seed = next(seed for seed in registry.events if seed.id == "alan-example.herb_talk")
     state = prepare_turn(start_new_game(), Random(0), seeds=(seed,))
-    meta = {"alan-example": PluginMeta(registry.plugins[0].version, "2")}
+    meta = {"alan-example": PluginMeta(registry.plugins[0].version, "2", 2)}
     saved = dump_save(state, meta)
     assert state.pending is not None
     payload = {

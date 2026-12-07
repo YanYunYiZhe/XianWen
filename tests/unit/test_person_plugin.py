@@ -37,6 +37,22 @@ id = "leave"
 fallback_label = "离开"
 fallback_result_text = "你继续赶路。"
 effect = {{ cultivation_delta = 0 }}
+
+[[events]]
+id = "{plugin_id}.trust_bond"
+fallback_scene_text = "阿岚把新采的紫芝推到你面前，说往后进山可以搭个伴。"
+
+[[events.choices]]
+id = "accept"
+fallback_label = "应下"
+fallback_result_text = "你应下了，阿岚笑了一下。"
+effect = {{ cultivation_delta = 1 }}
+
+[[events.choices]]
+id = "decline"
+fallback_label = "婉拒"
+fallback_result_text = "你说再等等，阿岚也不勉强。"
+effect = {{ cultivation_delta = 0 }}
 """
 
 
@@ -51,7 +67,7 @@ def _write_plugin(root: Path, example: dict[str, Any], plugin_id: str) -> None:
     content.mkdir(parents=True)
     (folder / "plugin.toml").write_text(
         f'[plugin]\nid = "{plugin_id}"\nname = "人物插件"\n'
-        'version = "0.1.0"\napi_version = "2"\n',
+        'version = "0.2.0"\napi_version = "2"\n',
         encoding="utf-8",
     )
     (content / "events.toml").write_text(
@@ -112,7 +128,15 @@ def test_panel_matches_example_and_reads_only_current_plugin(
         {
             **example["talk_success"]["view"]["characters"][0],
             "actions": {
-                "talk": {"enabled": False, "reason": "到青石村口才能与阿岚交谈。"}
+                "talk": {"enabled": False, "reason": "到青石村口才能与阿岚交谈。"},
+                "accept_quest": {
+                    "enabled": False,
+                    "reason": "到青石村口才能接下委托。",
+                },
+                "deliver_herb": {
+                    "enabled": False,
+                    "reason": "回到青石村口才能交还药篓。",
+                },
             },
         }
     ]
@@ -157,7 +181,7 @@ def test_bad_person_plugin_is_isolated(
 
     registry = load_seed_plugins(tmp_path, enabled=frozenset({"valid", "bad"}))
     assert [plugin.id for plugin in registry.plugins] == ["valid"]
-    assert [event.id for event in registry.events] == ["valid.meet"]
+    assert [event.id for event in registry.events] == ["valid.meet", "valid.trust_bond"]
     assert [error.plugin_id for error in registry.errors] == ["bad"]
     disabled = load_seed_plugins(tmp_path, enabled=frozenset())
     assert disabled.errors == ()

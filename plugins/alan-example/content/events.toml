@@ -1,22 +1,46 @@
 [[events]]
 id = "alan-example.herb_talk"
-fallback_scene_text = "阿岚把药篓放在石阶上，抬眼看你。"
+fallback_scene_text = "阿岚把药篓横在石阶上，篾条上还挂着露水。她拈起半截草根在指间捻了捻，也没抬头，只把石阶让出半尺。"
 category = "social"
 location_ids = ["base.village"]
 character_ids = ["alan-example.alan"]
 
 [[events.choices]]
 id = "listen"
-fallback_label = "听她说"
-fallback_result_text = "你听阿岚讲起山里的药草。"
+fallback_label = "蹲下听她讲"
+fallback_result_text = "她说紫背的那种要等夜里开花才采得。你顺着她指的方向掐了一片叶，揉碎了闻——苦里带一点凉，像山涧边的石头。"
 
 [events.choices.effect]
 cultivation_delta = 1
 
 [[events.choices]]
 id = "leave"
-fallback_label = "转身离开"
-fallback_result_text = "你没有多留。"
+fallback_label = "摆摆手走开"
+fallback_result_text = "她把手收进篓里，继续拣她的药。你走出十几步，才想起该问问她叫什么。"
+
+[events.choices.effect]
+cultivation_delta = 0
+
+[[events]]
+id = "alan-example.trust_bond"
+fallback_scene_text = "夜半山房，阿岚把灯芯挑高了些，从竹匣里取出一卷手抄的心得，说愿意与你分看。窗外雨声很轻，药香压在屋里散不出去。"
+category = "social"
+weight = 3
+tags = ["alan", "trust", "bond"]
+location_ids = ["base.village"]
+
+[[events.choices]]
+id = "accept_teaching"
+fallback_label = "接过心得细看"
+fallback_result_text = "纸上的字写得密，几处折角都是她自己的批注。你照着调了一遍呼吸，比平日顺得多。"
+
+[events.choices.effect]
+cultivation_delta = 2
+
+[[events.choices]]
+id = "decline"
+fallback_label = "把心得还给她"
+fallback_result_text = "她没多劝，把灯挪到你这边，说改日再来。"
 
 [events.choices.effect]
 cultivation_delta = 0

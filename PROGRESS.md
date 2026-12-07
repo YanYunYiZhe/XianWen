@@ -1,18 +1,17 @@
 ## 当前状态
-- 集成基线 `origin/develop` `084a519`（#33/#34/#35/#36/#37/#39/#42/#43/#47/#48/#49 已合），地图契约 #46 本次并入。
-- 地图插件可以只有 `plugin.toml` + `ui.json`：没有 `events.toml`、没有 `people.json` 也能加载并进导航（`list_plugin_entries`）。
-- 地图面板只读核心 `get_map_view`；移动只走 `plugins/map_host.py::core_move_player`，按 `move_player(state, target_location_id, *, expected_version)` 调用并取 `MapMoveResult.state`，平台只做前置复核与结果契约校验。
-- 地图核心调用发生类型错误时写宿主诊断日志，响应继续使用 `move_failed`。
-- 阿岚旧版 `herb_talk` 锁定存档的指纹升级回归已补（#48）：升级后 409 保留原状态，恢复旧插件结算后再升级可继续。
-- 人物登记、行动原子留痕、候选摘要优先级与诊断异常隔离保持不变。
-- 本地全量 pytest、Ruff、mypy 退出码均为 0；样例 `examples/map-example/` 可直接复制进 `plugins/`。
+- 2026-12-07：PR37 C2 人物任务链已与 develop 827b06b 完成集成，准备推送原 PR 分支并由 CI 验证后合入。
+- 阿岚支持好感达标接委托、第4年起交付、一次性修为+2；完成委托且好感至少4时关系事件进入年度候选。
+- 设计文档冲突已保留双方章节；锁定事件升级回归改用 schema 2 元数据，继续验证指纹变化拒绝和恢复原插件后续交。
+- 集成结果：440 项测试通过，mypy 65 源文件通过，Ruff lint/格式通过，构建通过。
+- 地图核心、插件接口、示例与 Web 接线均已合入 develop；地图仍需开局手动勾选。
 
 ## 下一步
-- C 的 #45 按 `examples/map-example` 调整声明；D 按接口文档 3.27 复用 `/game/plugins/actions`，按面板数据源分派。
-- D 接入地图页面后，把顶栏入口从 `list_plugin_ui` 换成 `list_plugin_entries`。
-- PR31 回归测试同步最终基线后集成。
+- 等待 PR37 更新后的 CI，通过后合入 develop 并核对合并后 CI。
+- 在最终基线联调十回合、人物任务与关系事件、地图移动及存档恢复；实测真实模型内容生成与失败回退。
+- 更新 README 旧引擎描述，补齐成员贡献/Review/AI核验、LICENSE、DESIGN.docx、Tag及发布包，并解压验收。
+- 统一伏笔真实评审的最终范围与 PRD，不能将 Mock 评审标为真实流程完成。
 
 ## 已知问题
-- 地图面板暂无 HTML 模板与路由，属 D 的页面范围；平台只提供投影与移动请求形状。
-- 旧档锁定旧版阿岚事件时升级将安全拒绝，须恢复原插件完成回合；无法恢复则保留旧档另开新局。
-- 未进行真实模型调用；pytest 存在第三方 Starlette/httpx 弃用警告。
+- state_schema 1 旧人物档仍按既有契约判不兼容，保留数据并隐藏入口；没有新增迁移器。
+- 关系事件满足条件仅进入候选，不保证立即触发；遵守地点、权重和世界线调度。
+- pytest 存在第三方 Starlette/httpx 弃用警告，无测试失败；本次未调用真实 AI 或执行浏览器手动验收。

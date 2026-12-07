@@ -145,9 +145,9 @@ def test_plugin_event_completes_state_transition() -> None:
 
     assert result.state.player.cultivation == 1
     assert result.state.chronicle[-1].event_id == seed.id
-    assert result.result_text == (
-        "旅人笑了笑，与你论了几句吐纳之道，你只觉灵台清朗，修为隐隐有所增长。"
-    )
+    # 结果文案取自插件声明，避免改文案就打断行为断言。
+    chosen = next(choice for choice in seed.choices if choice.id == "talk")
+    assert result.result_text == chosen.fallback_result_text
 
 
 def test_plugin_state_survives_save_reload() -> None:
