@@ -44,3 +44,33 @@ fallback_result_text = "她没多劝，把灯挪到你这边，说改日再来�
 
 [events.choices.effect]
 cultivation_delta = 0
+
+# 终局人物收束：第 10 年由灵潮终局（base.tide.ebb）独占，插件事件进不了第 10 年的候选，
+# 所以收束放在最后一个自由年份（第 9 年）。详见 README「边界与后续接线」。
+[[events]]
+id = "alan-example.final_bond"
+fallback_scene_text = "第九年的山雨落得最长。阿岚把洗净的药篓靠在门边，说这回下山，她要去更远的地方看看。石阶上的水痕一直漫到你脚边。"
+category = "social"
+weight = 4
+tags = ["alan", "bond", "final"]
+location_ids = ["base.village"]
+character_ids = ["alan-example.alan"]
+required_state = { min_year = 9 }
+
+[[events.choices]]
+id = "walk_together"
+fallback_label = "与她并肩下山"
+fallback_result_text = "你们一人背一篓药，从青石村口一直走到山脚。她说往后的路还长，你把这句话记在了心里。"
+result_hint = "这些年山雨落在身后，同行的人还在身边。"
+
+[events.choices.effect]
+cultivation_delta = 3
+
+[[events.choices]]
+id = "part_at_gate"
+fallback_label = "在村口与她道别"
+fallback_result_text = "你在青石村口驻足，看她的药篓转过第一道山弯。她回头挥了挥手，没有多说。"
+result_hint = "各自下山，山门前的约定还留着。"
+
+[events.choices.effect]
+cultivation_delta = 1
