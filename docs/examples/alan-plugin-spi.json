@@ -1,32 +1,182 @@
 {
   "people": {
-    "state_schema": 1,
+    "state_schema": 2,
     "characters": [
-      {"id": "alan-example.alan", "name": "阿岚", "subtitle": "青石村口的采药人", "location_id": "base.village"}
+      {
+        "id": "alan-example.alan",
+        "name": "阿岚",
+        "subtitle": "青石村口的采药人",
+        "location_id": "base.village",
+        "state_defaults": {
+          "affinity": 2,
+          "talked_year": 0
+        }
+      }
     ],
-    "state_defaults": {"affinity": 2, "talked_year": 0},
+    "state_defaults": {
+      "affinity": 2,
+      "talked_year": 0,
+      "quest_status": "未接下",
+      "quest_accepted_year": 0,
+      "delivered_year": 0,
+      "reward_claimed": false
+    },
     "actions": [
       {
         "id": "talk",
-        "target_ids": ["alan-example.alan"],
+        "target_ids": [
+          "alan-example.alan"
+        ],
         "conditions": [
-          {"kind": "at_target_location", "reason": "到青石村口才能与阿岚交谈。"},
-          {"kind": "state_year_ne", "key": "talked_year", "reason": "本年已交谈，请来年再访。"},
-          {"kind": "state_int_lt", "key": "affinity", "value": 5, "reason": "好感已满。"}
+          {
+            "kind": "at_target_location",
+            "reason": "到青石村口才能与阿岚交谈。"
+          },
+          {
+            "kind": "state_year_ne",
+            "key": "talked_year",
+            "reason": "本年已交谈，请来年再访。"
+          },
+          {
+            "kind": "state_int_lt",
+            "key": "affinity",
+            "value": 5,
+            "reason": "好感已满。"
+          }
         ],
         "updates": [
-          {"kind": "increment_int", "key": "affinity", "amount": 1},
-          {"kind": "set_current_year", "key": "talked_year"}
+          {
+            "kind": "increment_int",
+            "key": "affinity",
+            "amount": 1
+          },
+          {
+            "kind": "set_current_year",
+            "key": "talked_year"
+          }
         ],
-        "result_text": "你听阿岚说起山里的药草。好感 +1。"
+        "result_text": "阿岚讲起山里的雾怎么起、哪段涧口不能久留，说到一半忽然停住，问你今日站桩了没有。好感 +1。"
+      },
+      {
+        "id": "accept_quest",
+        "target_ids": [
+          "alan-example.alan"
+        ],
+        "conditions": [
+          {
+            "kind": "at_target_location",
+            "reason": "到青石村口才能接下委托。"
+          },
+          {
+            "kind": "state_int_gte",
+            "key": "affinity",
+            "value": 3,
+            "reason": "好感达到 3 后，阿岚才会托付采药之事。"
+          },
+          {
+            "kind": "state_str_eq",
+            "key": "quest_status",
+            "value": "未接下",
+            "reason": "委托已经接下，不必再问。"
+          }
+        ],
+        "updates": [
+          {
+            "kind": "set_str",
+            "key": "quest_status",
+            "value": "已接下"
+          },
+          {
+            "kind": "set_current_year",
+            "key": "quest_accepted_year"
+          }
+        ],
+        "result_text": "阿岚把一只空药篓搁在你脚边，说北坡岩壁上到了秋天会有紫芝，让你自己看着时节去。"
+      },
+      {
+        "id": "deliver_herb",
+        "target_ids": [
+          "alan-example.alan"
+        ],
+        "conditions": [
+          {
+            "kind": "at_target_location",
+            "reason": "回到青石村口才能交还药篓。"
+          },
+          {
+            "kind": "state_bool_eq",
+            "key": "reward_claimed",
+            "value": false,
+            "reason": "这趟采药的谢礼已经收过了。"
+          },
+          {
+            "kind": "state_str_eq",
+            "key": "quest_status",
+            "value": "已接下",
+            "reason": "你还没有接下采药委托。"
+          },
+          {
+            "kind": "year_gte",
+            "value": 4,
+            "reason": "紫芝要到第四年秋后才长成。"
+          }
+        ],
+        "updates": [
+          {
+            "kind": "set_str",
+            "key": "quest_status",
+            "value": "已完成"
+          },
+          {
+            "kind": "set_bool",
+            "key": "reward_claimed",
+            "value": true
+          },
+          {
+            "kind": "set_current_year",
+            "key": "delivered_year"
+          }
+        ],
+        "standard_effects": [
+          {
+            "effect_type": "cultivation_delta",
+            "amount": 2
+          }
+        ],
+        "result_text": "阿岚把紫芝一株株摊在竹匾上点数，数到最后一株才抬头看我一眼，说这一趟辛苦你了。"
+      }
+    ],
+    "event_gates": [
+      {
+        "event_id": "alan-example.trust_bond",
+        "target_id": "alan-example.alan",
+        "conditions": [
+          {
+            "kind": "state_str_eq",
+            "key": "quest_status",
+            "value": "已完成",
+            "reason": "委托尚未交付。"
+          },
+          {
+            "kind": "state_int_gte",
+            "key": "affinity",
+            "value": 4,
+            "reason": "交情还不够深。"
+          }
+        ]
       }
     ]
   },
   "ui": {
     "plugin_id": "alan-example",
-    "plugin_version": "0.1.0",
+    "plugin_version": "0.2.0",
     "api_version": "2",
-    "entry": {"id": "people", "slot": "game.navigation", "order": 100, "label": "人物系统"},
+    "entry": {
+      "id": "people",
+      "label": "人物系统",
+      "slot": "game.navigation",
+      "order": 100
+    },
     "panel": {
       "id": "people",
       "title": "人物系统",
@@ -34,11 +184,42 @@
       "items_key": "characters",
       "primary_key": "name",
       "secondary_key": "subtitle",
-      "fields": [{"key": "affinity", "label": "好感", "kind": "meter", "max": 5}],
-      "actions": [{"id": "talk", "label": "交谈", "style": "primary"}]
+      "fields": [
+        {
+          "key": "affinity",
+          "label": "好感",
+          "kind": "meter",
+          "max": 5
+        },
+        {
+          "key": "quest_status",
+          "label": "委托",
+          "kind": "text"
+        }
+      ],
+      "actions": [
+        {
+          "id": "talk",
+          "label": "交谈",
+          "style": "primary"
+        },
+        {
+          "id": "accept_quest",
+          "label": "接下委托",
+          "style": "secondary"
+        },
+        {
+          "id": "deliver_herb",
+          "label": "交还药篓",
+          "style": "secondary"
+        }
+      ]
     }
   },
-  "panel_request": {"plugin_id": "alan-example", "panel_id": "people"},
+  "panel_request": {
+    "plugin_id": "alan-example",
+    "panel_id": "people"
+  },
   "panel_before": {
     "plugin_id": "alan-example",
     "panel_id": "people",
@@ -49,7 +230,21 @@
         "name": "阿岚",
         "subtitle": "青石村口的采药人",
         "affinity": 2,
-        "actions": {"talk": {"enabled": true, "reason": null}}
+        "quest_status": "未接下",
+        "actions": {
+          "talk": {
+            "enabled": true,
+            "reason": null
+          },
+          "accept_quest": {
+            "enabled": false,
+            "reason": "好感达到 3 后，阿岚才会托付采药之事。"
+          },
+          "deliver_herb": {
+            "enabled": false,
+            "reason": "你还没有接下采药委托。"
+          }
+        }
       }
     ]
   },
@@ -62,7 +257,7 @@
   },
   "talk_success": {
     "ok": true,
-    "message": "你听阿岚说起山里的药草。好感 +1。",
+    "message": "阿岚讲起山里的雾怎么起、哪段涧口不能久留，说到一半忽然停住，问你今日站桩了没有。好感 +1。",
     "state_version": 13,
     "prepared_version": 13,
     "view": {
@@ -75,12 +270,28 @@
           "name": "阿岚",
           "subtitle": "青石村口的采药人",
           "affinity": 3,
-          "actions": {"talk": {"enabled": false, "reason": "本年已交谈，请来年再访。"}}
+          "quest_status": "未接下",
+          "actions": {
+            "talk": {
+              "enabled": false,
+              "reason": "本年已交谈，请来年再访。"
+            },
+            "accept_quest": {
+              "enabled": true,
+              "reason": null
+            },
+            "deliver_herb": {
+              "enabled": false,
+              "reason": "你还没有接下采药委托。"
+            }
+          }
         }
       ]
     }
   },
-  "annual_form_after_talk": {"expected_version": 13},
+  "annual_form_after_talk": {
+    "expected_version": 13
+  },
   "http_status_examples": {
     "panel_before": 200,
     "talk_success": 200,
@@ -88,8 +299,16 @@
     "talk_repeat_current_version": 409,
     "panel_unavailable": 404
   },
-  "talk_replay": {"ok": false, "code": "stale_version", "message": "游戏状态已更新，请重新打开人物面板。"},
-  "talk_repeat_current_version": {"ok": false, "code": "condition_not_met", "message": "本年已交谈，请来年再访。"},
+  "talk_replay": {
+    "ok": false,
+    "code": "stale_version",
+    "message": "游戏状态已更新，请重新打开人物面板。"
+  },
+  "talk_repeat_current_version": {
+    "ok": false,
+    "code": "condition_not_met",
+    "message": "本年已交谈，请来年再访。"
+  },
   "panel_unavailable": {
     "ok": false,
     "code": "plugin_unavailable",
@@ -99,12 +318,23 @@
   "save_fragment": {
     "plugin_state": {
       "alan-example": {
-        "version": "0.1.0",
+        "version": "0.2.0",
         "api_version": "2",
-        "state_schema": 1,
-        "character_state": {"alan-example.alan": {"affinity": 3, "talked_year": 2}}
+        "state_schema": 2,
+        "character_state": {
+          "alan-example.alan": {
+            "affinity": 3,
+            "talked_year": 2,
+            "quest_status": "未接下",
+            "quest_accepted_year": 0,
+            "delivered_year": 0,
+            "reward_claimed": false
+          }
+        }
       }
     },
-    "plugin_versions": {"alan-example": "0.1.0"}
+    "plugin_versions": {
+      "alan-example": "0.2.0"
+    }
   }
 }
