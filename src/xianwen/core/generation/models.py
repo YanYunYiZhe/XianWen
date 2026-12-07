@@ -76,7 +76,7 @@ class EventDraft:
     stage: str | None = None  # 世界线阶段或事件阶段；为空时继承来源种子
     conditions: tuple[Condition, ...] = ()  # 触发条件；为空时继承来源种子
     weight: int | None = None  # 候选权重；为空时继承来源种子
-    location_ids: tuple[str, ...] = ()  # 允许触发地点；为空时继承来源种子
+    location_ids: tuple[str, ...] = ()  # 触发地点；空时优先 location_id，再继承种子
     time_slots: tuple[str, ...] = ()  # 允许触发时间段；为空时继承来源种子
     required_state: StateRequirement | None = None  # 状态门槛；为空时继承来源种子
     ai_prompt: str | None = None  # AI 扩写提示；为空时继承来源种子

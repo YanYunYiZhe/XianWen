@@ -157,7 +157,7 @@ def test_event_inherits_seed_selection_metadata() -> None:
     assert event.worldline_id == "base.main"
     assert event.stage == "opening"
     assert event.weight == 1
-    assert event.location_ids == ("base.town",)
+    assert event.location_ids == ("gen.location.1.1",)
     assert event.time_slots == ("morning",)
     assert event.required_state == StateRequirement(min_cultivation=1)
     assert event.fallback_scene_text == "你在山祠遇见守祠人。"
@@ -188,7 +188,7 @@ def test_event_can_override_selection_metadata() -> None:
 
     assert bundle.events[0].category == "mystery"
     assert bundle.events[0].weight == 2
-    assert bundle.events[0].location_ids == ("loc.1",)
+    assert bundle.events[0].location_ids == ("gen.location.1.1",)
 
 
 def test_bridge_builds_seed_event_with_choices_and_effects() -> None:

@@ -392,7 +392,13 @@ def _validate_events(
                 weight=(
                     event.weight if event.weight is not None else trusted_seed.weight
                 ),
-                location_ids=event.location_ids or trusted_seed.location_ids,
+                location_ids=_resolve_event_locations(
+                    event,
+                    location_id,
+                    location_map,
+                    existing_location_ids,
+                    trusted_seed,
+                ),
                 time_slots=event.time_slots or trusted_seed.time_slots,
                 required_state=(
                     event.required_state
@@ -405,6 +411,28 @@ def _validate_events(
             )
         )
     return tuple(validated)
+
+
+def _resolve_event_locations(
+    event: EventDraft,
+    location_id: str | None,
+    location_map: dict[str, str],
+    existing_location_ids: set[str],
+    trusted_seed: SeedEvent,
+) -> tuple[str, ...]:
+    if not event.location_ids:
+        return (location_id,) if location_id is not None else trusted_seed.location_ids
+    resolved = []
+    for reference in event.location_ids:
+        if reference in location_map:
+            resolved.append(location_map[reference])
+        elif reference in existing_location_ids:
+            resolved.append(reference)
+        else:
+            raise ContentValidationError(f"unknown event location {reference!r}")
+    if location_id is not None and location_id not in resolved:
+        raise ContentValidationError("event location_id must be in location_ids")
+    return tuple(dict.fromkeys(resolved))
 
 
 def _require_derived_seed(event: EventDraft, seed_id: str) -> str:
