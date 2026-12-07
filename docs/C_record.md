@@ -27,6 +27,7 @@
 | 7 | #57 | 交付收尾：`docs/分工说明.md` 补成员姓名与 C 侧实施现状，新增本记录。 |
 | 8 | #58 | 生成地点 × 插件边界：4 条集成测试（插件事件不越界、生成地点回合可结算、无候选时核心退路成立、`location_ids` 留空即不限地点）；`docs/plugin-spec.md` 补对应两句。 |
 | 9 | #59 | `trust_bond` 补 `character_ids`（否则真实叙事里阿岚缺席），并加 `test_every_alan_event_declares_the_character` 守住内容不变量。 |
+| 10 | #62 | 交付检查项：`test_plugin_before_after.py`（同 `world_seed = 7`、同 `Random(7)` 的接入前后对比）加 `docs/C-接入前后对比-2026-12-07.md`；本记录增「可现场演示的失败-恢复」。 |
 
 提出并复核关闭的 issue：#32（Web 未传插件种子）、#38（人物行动后顶栏不刷新）、#41（纯 `ui.json` 插件加载不了）。
 三条都在 `develop` 上复核后附证据关闭，其中 #41 的第三问由 #46 的契约与 #45 的插件共同解决。
@@ -48,6 +49,7 @@ uv run pytest
 - `41ccab6`（#56 生成地点退路之后）：**448 passed**
 - #58 合并后：**452 passed**
 - #59 合并后：**453 passed**
+- #62 分支上（新增 3 条对比用例后）：**456 passed**
 - 地图相关五个测试文件单跑：49 passed
 - 真实页面十回合联调：默认三插件跑满 10 回合进结局页，含「待选时移动被拒 409」「结算后移动保留年份」「第 5 回合存档恢复」。
 
@@ -88,15 +90,55 @@ uv run pytest
 
 ## 当前状态
 
-- C 侧 PR 全部合并：#4、#22、#37、#42、#45、#55、#57、#58、#59、#60、#61；无 open PR。
+- C 侧 PR 全部合并：#4、#22、#37、#42、#45、#55、#57、#58、#59、#60、#61、#62；无 open PR。
 - `develop` 上插件三个（`alan-example` 0.2.0 / `official-example` / `map-example`）默认启用，开始页默认勾选。
-- 全量 453 passed；Ruff、mypy 全 0。
+- 全量 456 passed；Ruff、mypy 全 0。
 
 ## 下一步
 
 1. 契约若新增「插件状态门控」或「结局 SPI」，把 `final_bond` 的门控从年份升级为好感/任务进度，并让收束进入终局画面。
 2. 若开放插件地点注册，把 `alan-example.herb_hut` 从设计稿变成真实地点。
 3. 有 Key 时与 E 一起做一次真实模型下的插件事件验收（插件事件在真实叙事里是否带出人物）。
+
+## 可现场演示的失败-恢复
+
+交付检查清单要求「一个可使测试失败的小错误及恢复方法（可现场演示）」。
+下面两条都在本地验过：改一行 → 对应用例失败 → `git checkout` 还原后重新通过。
+
+**A. 拆掉核心退路补位（插件 × 生成地点）**
+
+```bash
+python - <<'PY'
+import pathlib
+p = pathlib.Path("src/xianwen/core/events/pool.py")
+p.write_text(p.read_text(encoding="utf-8").replace(
+    "return (*pool, TRAVEL_REST)", "return pool"), encoding="utf-8")
+PY
+uv run pytest tests/integration/test_plugin_generated_location_boundary.py -q
+# → 1 failed：test_generated_location_without_seed_falls_back_to_rest_with_plugin_seeds
+git checkout -- src/xianwen/core/events/pool.py
+uv run pytest tests/integration/test_plugin_generated_location_boundary.py -q
+# → 4 passed
+```
+
+**B. 删掉事件的人物声明（`character_ids` 不变量）**
+
+```bash
+python - <<'PY'
+import pathlib
+p = pathlib.Path("plugins/alan-example/content/events.toml")
+s = p.read_text(encoding="utf-8")
+s = s.replace('character_ids = ["alan-example.alan"]', 'character_ids = []', 1)
+p.write_text(s, encoding="utf-8")
+PY
+uv run pytest tests/integration/test_alan_example_plugin.py -q
+# → 1 failed：test_every_alan_event_declares_the_character
+git checkout -- plugins/alan-example/content/events.toml
+uv run pytest -q
+# → 456 passed
+```
+
+两条都只碰一行，失败信息直接指向被破坏的契约；`git checkout -- <file>` 即恢复，不需要备份。
 
 ## 已知问题
 
